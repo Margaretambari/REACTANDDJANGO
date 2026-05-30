@@ -1,91 +1,141 @@
 
-import { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import axios from 'axios';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../hooks/useAuth.jsx';
+import { LoadingSpinner } from '../components/SharedComponents';
+import '../App.css';
 
 export default function Home() {
-    const [username, setUsername] = useState("");
-    const [role, setRole] = useState("");
-    const [IsLoggedIn, setLoggedIn] = useState(false);
-    const navigate = useNavigate();
+    const { user, isAuthenticated, loading } = useAuth();
 
-    const checkLoggedInUser = async () => {
-        try {
-            const token = localStorage.getItem("access_token");
-            if (token) {
-                const config = {
-                    headers: {
-                        Authorization: `Bearer ${token}`,
-                    },
-                };
-                const response = await axios.get('http://localhost:8000/api/user/', config);
-                setLoggedIn(true);
-                setUsername(response.data.username);
-                setRole(response.data.role || "");
-            } else {
-                setLoggedIn(false);
-                setUsername("");
-                setRole("");
-            }
-        } catch {
-            setLoggedIn(false);
-            setUsername("");
-            setRole("");
-        }
+   
+
+    const getUserRole = () => {
+        if (!user?.role) return null;
+        const roleMap = {
+            'STUDENT': 'Student',
+            'TEACHER': 'Teacher',
+            'LIBRARIAN': 'Librarian',
+            'ADMIN': 'Administrator'
+        };
+        return roleMap[user.role.toUpperCase()] || user.role;
     };
 
-    useEffect(() => {
-        checkLoggedInUser();
-    }, []);
+    const userRole = getUserRole();
+    const displayName = user?.username || user?.email || 'User';
+    const welcomeText = userRole ? `Welcome ${userRole} ${displayName}` : `Welcome ${displayName}`;
 
-    const handleLogout = async () => {
-        try {
-            const refreshToken = localStorage.getItem("refresh_token");
-            const accessToken = localStorage.getItem("access_token");
-            if (refreshToken) {
-                const config = accessToken ? {
-                    headers: {
-                        Authorization: `Bearer ${accessToken}`,
-                    },
-                } : {};
-                await axios.post('http://localhost:8000/api/logout/', { refresh: refreshToken }, config);
-            }
-        } catch (error) {
-            console.log("failed to logout", error);
-        } finally {
-            localStorage.removeItem("access_token");
-            localStorage.removeItem("refresh_token");
-            setLoggedIn(false);
-            setUsername("");
-            setRole("");
-            navigate('/', { replace: true });
-            checkLoggedInUser();
-        }
+    
+    if (loading) {
+        return (
+            <div className="home-page">
+                <div className="home-card">
+                    <LoadingSpinner />
+                    <p style={{ marginTop: '20px', color: '#6b7280' }}>Checking authentication...</p>
+                </div>
+            </div>
+        );
     }
 
-    const prettyRole = role ? role.charAt(0) + role.slice(1).toLowerCase() : '';
-    const welcomeText = role ? `Welcome ${prettyRole}` : `Welcome ${username}`;
-
     return (
-        <div className="home-page">
+    
             <div className="home-card">
-                {IsLoggedIn ? (
+                {isAuthenticated && user ? (
                     <>
+                        <div style={{ textAlign: 'center', marginBottom: '16px' }}>
+                            <div style={{ 
+                                fontSize: '48px', 
+                                marginBottom: '16px',
+                                display: 'inline-block',
+                                padding: '20px',
+                                backgroundColor: '#f3f4f6',
+                                borderRadius: '50%'
+                            }}>
+                                {userRole === 'Librarian' ? '📚' : userRole === 'Student' ? '🎓' : userRole === 'Teacher' ? '👨‍🏫' : '👤'}
+                            </div>
+                        </div>
                         <h1 className="home-title">{welcomeText}</h1>
-                        {username && !role && <p className="home-sub">You are logged in as {username}.</p>}
-                        <button className="home-logout" onClick={handleLogout}>Logout</button>
+                        <p className="home-sub">
+                            You are logged in as <strong>{displayName}</strong>
+                            {userRole && <span> with role <strong>{userRole}</strong></span>}.
+                        </p>
+                        
+                        <div style={{ 
+                            display: 'flex', 
+                            gap: '12px', 
+                            justifyContent: 'center',
+                            marginTop: '24px',
+                            marginBottom: '24px',
+                            flexWrap: 'wrap'
+                        }}>
+                            {userRole === 'Librarian' && (
+                                <>
+                                    <Link className="home-btn primary" to="/librarian/dashboard">
+                                        Go to Dashboard
+                                    </Link>
+                                    <Link className="home-btn secondary" to="/librarian/inventory">
+                                        Manage Inventory
+                                    </Link>
+                                </>
+                            )}
+                            {(userRole === 'Student' || userRole === 'Teacher') && (
+                                <>
+                                    <Link className="home-btn primary" to="/student/catalog">
+                                        Browse Catalog
+                                    </Link>
+                                    <Link className="home-btn secondary" to="/student/loans">
+                                        My Loans
+                                    </Link>
+                                </>
+                            )}
+                        </div>
                     </>
-                ) : (
+                 ) : (
+                       
+                    
+                
                     <>
-                        <h1 className="home-title">Welcome to Hub</h1>
-                        <p className="home-sub">Please login or register to continue. Securely manage your account and access your dashboard with clear role-based access.</p>
+                        <div style={{ textAlign: 'center', marginBottom: '16px' }}>
+                            <div style={{ fontSize: '64px', marginBottom: '16px' }}>📚</div>
+                        </div>
+                        <h1 className="home-title">Welcome to Library Hub</h1>
+                        <p className="home-sub">
+                            Your centralized library management system. Browse books, manage loans, 
+                            and track your reading journey. Please login or register to continue.
+                        </p>
                         <div className="home-actions">
                             <Link className="home-btn primary" to="/login">Login</Link>
                             <Link className="home-btn secondary" to="/register">Register</Link>
                         </div>
+                        
+                        <div style={{ 
+                            marginTop: '32px', 
+                            paddingTop: '24px', 
+                            borderTop: '1px solid #e5e7eb',
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+                            gap: '20px',
+                            textAlign: 'left'
+                        }}>
+                            <div>
+                                <div style={{ fontSize: '24px', marginBottom: '8px' }}>📖</div>
+                                <h3 style={{ fontSize: '14px', fontWeight: '600', margin: '0 0 4px 0' }}>Browse Catalog</h3>
+                                <p style={{ fontSize: '12px', color: '#6b7280', margin: 0 }}>Search and discover books</p>
+                            </div>
+                            <div>
+                                <div style={{ fontSize: '24px', marginBottom: '8px' }}>🔄</div>
+                                <h3 style={{ fontSize: '14px', fontWeight: '600', margin: '0 0 4px 0' }}>Manage Loans</h3>
+                                <p style={{ fontSize: '12px', color: '#6b7280', margin: 0 }}>Track borrowed books</p>
+                            </div>
+                            <div>
+                                <div style={{ fontSize: '24px', marginBottom: '8px' }}>💰</div>
+                                <h3 style={{ fontSize: '14px', fontWeight: '600', margin: '0 0 4px 0' }}>Handle Fines</h3>
+                                <p style={{ fontSize: '12px', color: '#6b7280', margin: 0 }}>Manage your fees easily</p>
+                            </div>
+                        </div>
                     </>
                 )}
             </div>
-        </div>
-    )
+        
+
+    );
 }

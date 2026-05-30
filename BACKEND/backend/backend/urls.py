@@ -25,4 +25,5 @@ urlpatterns = [
     path('', index),
     path('admin/', admin.site.urls),
     path('api/', include('accounts.urls')),
+    path('api/library/', include('library.urls')),
 ]

@@ -1,0 +1,333 @@
+import { getStatusColor } from '../utils/helpers';
+
+export const StatusBadge = ({ status, children }) => {
+    const bgColor = getStatusColor(status);
+    return (
+        <span
+            style={{
+                backgroundColor: bgColor,
+                color: 'white',
+                padding: '4px 12px',
+                borderRadius: '20px',
+                fontSize: '12px',
+                fontWeight: '500',
+                display: 'inline-block',
+            }}
+        >
+            {children || status}
+        </span>
+    );
+};
+
+export const BookCard = ({ book, onSelect, showAction = false, actionLabel = 'Select', onAction }) => {
+    return (
+        <div
+            style={{
+                border: '1px solid #e5e7eb',
+                borderRadius: '8px',
+                padding: '16px',
+                backgroundColor: '#fff',
+                boxShadow: '0 1px 3px rgba(0, 0, 0, 0.1)',
+                cursor: onSelect ? 'pointer' : 'default',
+                transition: 'all 0.2s',
+                height: '100%',
+                display: 'flex',
+                flexDirection: 'column',
+            }}
+            onClick={onSelect}
+            onMouseEnter={(e) => {
+                if (onSelect) e.currentTarget.style.boxShadow = '0 4px 6px rgba(0, 0, 0, 0.15)';
+            }}
+            onMouseLeave={(e) => {
+                if (onSelect) e.currentTarget.style.boxShadow = '0 1px 3px rgba(0, 0, 0, 0.1)';
+            }}
+        >
+            <div
+                style={{
+                    backgroundColor: '#f3f4f6',
+                    height: '200px',
+                    borderRadius: '4px',
+                    marginBottom: '12px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: '#9ca3af',
+                    fontSize: '36px',
+                    fontWeight: 'bold',
+                }}
+            >
+                📚
+            </div>
+            <h3 style={{ margin: '0 0 8px 0', fontSize: '16px', fontWeight: '600', color: '#111' }}>
+                {book.title}
+            </h3>
+            <p style={{ margin: '0 0 4px 0', fontSize: '14px', color: '#6b7280' }}>
+                by {book.author}
+            </p>
+            <p style={{ margin: '0 0 8px 0', fontSize: '12px', color: '#9ca3af' }}>
+                ISBN: {book.isbn}
+            </p>
+            <div style={{ marginBottom: '12px', flex: 1 }}>
+                <StatusBadge status={book.genre}>{book.genre}</StatusBadge>
+            </div>
+            {book.available_copies !== undefined && (
+                <p style={{ margin: '0 0 12px 0', fontSize: '14px', color: '#10b981', fontWeight: '500' }}>
+                    Available: {book.available_copies}
+                </p>
+            )}
+            {showAction && (
+                <button
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        onAction?.(book);
+                    }}
+                    style={{
+                        backgroundColor: '#3b82f6',
+                        color: 'white',
+                        border: 'none',
+                        padding: '8px 16px',
+                        borderRadius: '4px',
+                        cursor: 'pointer',
+                        fontSize: '14px',
+                        fontWeight: '500',
+                    }}
+                >
+                    {actionLabel}
+                </button>
+            )}
+        </div>
+    );
+};
+
+export const LoadingSpinner = ({ fullScreen = false }) => {
+    const spinnerStyle = {
+        display: 'flex',
+        justifyContent: 'center',
+        alignItems: 'center',
+        height: fullScreen ? '100vh' : '200px',
+    };
+
+    return (
+        <div style={spinnerStyle}>
+            <div
+                style={{
+                    border: '3px solid #f3f4f6',
+                    borderTop: '3px solid #3b82f6',
+                    borderRadius: '50%',
+                    width: '40px',
+                    height: '40px',
+                    animation: 'spin 1s linear infinite',
+                }}
+            />
+            <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
+        </div>
+    );
+};
+
+export const SearchBar = ({ onSearch, placeholder = 'Search...' }) => {
+    return (
+        <input
+            type="text"
+            placeholder={placeholder}
+            onChange={(e) => onSearch?.(e.target.value)}
+            style={{
+                width: '100%',
+                padding: '12px 16px',
+                fontSize: '16px',
+                border: '1px solid #d1d5db',
+                borderRadius: '8px',
+                boxSizing: 'border-box',
+            }}
+        />
+    );
+};
+
+export const FilterSidebar = ({ filters, onFilterChange }) => {
+    return (
+        <div style={{ padding: '16px', backgroundColor: '#f9fafb', borderRadius: '8px' }}>
+            <h3 style={{ margin: '0 0 16px 0', fontSize: '18px', fontWeight: '600' }}>Filters</h3>
+            {Object.entries(filters).map(([key, values]) => (
+                <div key={key} style={{ marginBottom: '16px' }}>
+                    <label style={{ display: 'block', fontSize: '14px', fontWeight: '500', marginBottom: '8px' }}>
+                        {key}
+                    </label>
+                    <select
+                        onChange={(e) => onFilterChange?.(key, e.target.value)}
+                        style={{
+                            width: '100%',
+                            padding: '8px',
+                            border: '1px solid #d1d5db',
+                            borderRadius: '4px',
+                        }}
+                    >
+                        <option value="">All</option>
+                        {values.map((value) => (
+                            <option key={value} value={value}>
+                                {value}
+                            </option>
+                        ))}
+                    </select>
+                </div>
+            ))}
+        </div>
+    );
+};
+
+export const AlertBox = ({ type = 'info', message }) => {
+    const colors = {
+        success: { bg: '#d1fae5', border: '#10b981', text: '#065f46' },
+        error: { bg: '#fee2e2', border: '#ef4444', text: '#991b1b' },
+        warning: { bg: '#fef3c7', border: '#f59e0b', text: '#92400e' },
+        info: { bg: '#dbeafe', border: '#3b82f6', text: '#1e40af' },
+    };
+
+    const colors_obj = colors[type] || colors.info;
+
+    return (
+        <div
+            style={{
+                backgroundColor: colors_obj.bg,
+                borderLeft: `4px solid ${colors_obj.border}`,
+                padding: '12px 16px',
+                borderRadius: '4px',
+                color: colors_obj.text,
+                marginBottom: '16px',
+            }}
+        >
+            {message}
+        </div>
+    );
+};
+
+export const DataTable = ({ columns, data, loading = false, onRowClick }) => {
+    if (loading) return <LoadingSpinner />;
+
+    if (!data || data.length === 0) {
+        return <div style={{ padding: '32px', textAlign: 'center', color: '#6b7280' }}>No data available</div>;
+    }
+
+    return (
+        <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                <thead>
+                    <tr style={{ backgroundColor: '#f9fafb', borderBottom: '2px solid #e5e7eb' }}>
+                        {columns.map((col) => (
+                            <th
+                                key={col.key}
+                                style={{
+                                    padding: '12px 16px',
+                                    textAlign: 'left',
+                                    fontWeight: '600',
+                                    fontSize: '14px',
+                                    color: '#111',
+                                }}
+                            >
+                                {col.label}
+                            </th>
+                        ))}
+                    </tr>
+                </thead>
+                <tbody>
+                    {data.map((row, idx) => (
+                        <tr
+                            key={idx}
+                            onClick={() => onRowClick?.(row)}
+                            style={{
+                                borderBottom: '1px solid #e5e7eb',
+                                cursor: onRowClick ? 'pointer' : 'default',
+                                transition: 'background-color 0.2s',
+                            }}
+                            onMouseEnter={(e) => {
+                                if (onRowClick) e.currentTarget.style.backgroundColor = '#f9fafb';
+                            }}
+                            onMouseLeave={(e) => {
+                                if (onRowClick) e.currentTarget.style.backgroundColor = 'transparent';
+                            }}
+                        >
+                            {columns.map((col) => (
+                                <td
+                                    key={col.key}
+                                    style={{
+                                        padding: '12px 16px',
+                                        fontSize: '14px',
+                                        color: '#374151',
+                                    }}
+                                >
+                                    {col.render ? col.render(row[col.key], row) : row[col.key]}
+                                </td>
+                            ))}
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </div>
+    );
+};
+
+export const Button = ({ children, primary = false, danger = false, loading = false, ...props }) => {
+    const bgColor = danger ? '#ef4444' : primary ? '#3b82f6' : '#e5e7eb';
+    const textColor = danger || primary ? 'white' : '#111';
+    const hoverBg = danger ? '#dc2626' : primary ? '#2563eb' : '#d1d5db';
+
+    return (
+        <button
+            {...props}
+            disabled={loading}
+            style={{
+                backgroundColor: bgColor,
+                color: textColor,
+                border: 'none',
+                padding: '10px 20px',
+                borderRadius: '6px',
+                cursor: loading ? 'not-allowed' : 'pointer',
+                fontSize: '14px',
+                fontWeight: '600',
+                transition: 'background-color 0.2s',
+                opacity: loading ? 0.7 : 1,
+                ...props.style,
+            }}
+            onMouseEnter={(e) => {
+                if (!loading) e.currentTarget.style.backgroundColor = hoverBg;
+            }}
+            onMouseLeave={(e) => {
+                e.currentTarget.style.backgroundColor = bgColor;
+            }}
+        >
+            {loading ? 'Loading...' : children}
+        </button>
+    );
+};
+
+export const StatsCard = ({ title, value, icon = '', delta }) => {
+    return (
+        <div
+            style={{
+                backgroundColor: 'white',
+                padding: '16px',
+                borderRadius: '8px',
+                boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '12px',
+            }}
+        >
+            <div
+                style={{
+                    fontSize: '28px',
+                    lineHeight: 1,
+                }}
+            >
+                {icon}
+            </div>
+            <div style={{ flex: 1 }}>
+                <div style={{ fontSize: '12px', color: '#6b7280', fontWeight: 600 }}>{title}</div>
+                <div style={{ fontSize: '24px', fontWeight: '700', color: '#111' }}>{value}</div>
+            </div>
+            {delta !== undefined && (
+                <div style={{ fontSize: '12px', color: delta >= 0 ? '#10b981' : '#ef4444', fontWeight: 600 }}>
+                    {delta >= 0 ? `+${delta}` : delta}
+                </div>
+            )}
+        </div>
+    );
+};

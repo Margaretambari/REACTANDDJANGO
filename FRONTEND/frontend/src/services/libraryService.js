@@ -1,0 +1,83 @@
+import apiClient from './apiClient';
+
+export const authService = {
+    register: (userData) => apiClient.post('/auth/register/', userData),
+    login: (email, password) => apiClient.post('/auth/login/', { email, password }),
+    logout: (refreshToken) => apiClient.post('/auth/logout/', { refresh: refreshToken }),
+    getUserInfo: () => apiClient.get('/auth/user/'),
+    refreshToken: (refreshToken) => apiClient.post('/auth/token/refresh/', { refresh: refreshToken }),
+};
+
+
+export const bookService = {
+    getAllBooks: (params = {}) => apiClient.get('/library/books/', { params }),
+    getBook: (isbn) => apiClient.get(`/library/books/${isbn}/`),
+    getAvailableBooks: () => apiClient.get('/library/books/available_books/'),
+    getBookCopies: (isbn) => apiClient.get(`/library/books/${isbn}/copies/`),
+    createBook: (bookData) => apiClient.post('/library/books/', bookData),
+    updateBook: (isbn, bookData) => apiClient.patch(`/library/books/${isbn}/`, bookData),
+    deleteBook: (isbn) => apiClient.delete(`/library/books/${isbn}/`),
+    bulkImportBooks: (file) => {
+        const formData = new FormData();
+        formData.append('file', file);
+        return apiClient.post('/library/books/bulk_import/', formData, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+        });
+    },
+};
+
+
+export const bookCopyService = {
+    getAllCopies: (params = {}) => apiClient.get('/library/book-copies/', { params }),
+    getCopy: (id) => apiClient.get(`/library/book-copies/${id}/`),
+    getAvailableCopies: () => apiClient.get('/library/book-copies/available/'),
+    createCopy: (copyData) => apiClient.post('/library/book-copies/', copyData),
+    updateCopy: (id, copyData) => apiClient.patch(`/library/book-copies/${id}/`, copyData),
+    changeStatus: (id, status) => apiClient.patch(`/library/book-copies/${id}/change_status/`, { status }),
+    deleteCopy: (id) => apiClient.delete(`/library/book-copies/${id}/`),
+};
+
+
+export const loanService = {
+    getAllLoans: (params = {}) => apiClient.get('/library/loans/', { params }),
+    getLoan: (id) => apiClient.get(`/library/loans/${id}/`),
+    getMyLoans: () => apiClient.get('/library/loans/my_loans/'),
+    getOverdueLoans: () => apiClient.get('/library/loans/overdue/'),
+    checkout: (bookCopyId) => apiClient.post('/library/loans/checkout/', { book_copy_id: bookCopyId }),
+    returnBook: (loanId) => apiClient.post(`/library/loans/${loanId}/return_book/`),
+};
+
+
+export const reservationService = {
+    getAllReservations: (params = {}) => apiClient.get('/library/reservations/', { params }),
+    getReservation: (id) => apiClient.get(`/library/reservations/${id}/`),
+    getMyReservations: () => apiClient.get('/library/reservations/my_reservations/'),
+    createReservation: (book) => apiClient.post('/library/reservations/', { book }),
+    updateReservation: (id, data) => apiClient.patch(`/library/reservations/${id}/`, data),
+    deleteReservation: (id) => apiClient.delete(`/library/reservations/${id}/`),
+    fulfillReservation: (id) => apiClient.post(`/library/reservations/${id}/fulfill/`),
+    cancelReservation: (id) => apiClient.post(`/library/reservations/${id}/cancel/`),
+};
+
+
+export const fineService = {
+    getAllFines: (params = {}) => apiClient.get('/library/fines/', { params }),
+    getFine: (id) => apiClient.get(`/library/fines/${id}/`),
+    getMyFines: () => apiClient.get('/library/fines/my_fines/'),
+    getOutstandingFines: () => apiClient.get('/library/fines/outstanding/'),
+    payFine: (id) => apiClient.post(`/library/fines/${id}/pay/`),
+};
+
+
+export const activityLogService = {
+    getAllLogs: (params = {}) => apiClient.get('/library/activity-logs/', { params }),
+    getLogsByUser: (userId) => apiClient.get('/library/activity-logs/by_user/', { params: { user_id: userId } }),
+};
+
+
+export const notificationService = {
+    getAllNotifications: (params = {}) => apiClient.get('/library/notifications/', { params }),
+    getUnreadNotifications: () => apiClient.get('/library/notifications/unread/'),
+    markAsRead: (id) => apiClient.post(`/library/notifications/${id}/mark_as_read/`),
+    markAllAsRead: () => apiClient.post('/library/notifications/mark_all_as_read/'),
+};

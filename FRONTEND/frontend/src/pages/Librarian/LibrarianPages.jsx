@@ -1,0 +1,1267 @@
+import { useState, useEffect, useCallback } from 'react';
+import { StatsCard, LoadingSpinner, AlertBox } from '../../components/SharedComponents';
+import { Card } from '../../components/FormComponents';
+import { bookService, loanService, fineService, reservationService, activityLogService } from '../../services/libraryService';
+import { useAuth } from '../../hooks/useAuth.jsx';
+import { Navigate } from 'react-router-dom';
+
+export const LibrarianDashboard = () => {
+    const { user, isAuthenticated } = useAuth();
+    const [stats, setStats] = useState({
+        totalBooks: 0,
+        availableBooks: 0,
+        activeLoans: 0,
+        overdueLoans: 0,
+        pendingReservations: 0,
+        outstandingFines: 0,
+    });
+    const [recentLoans, setRecentLoans] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
+
+    const loadDashboardData = useCallback(async () => {
+        // Verify librarian role
+        if (user?.role?.toUpperCase() !== 'LIBRARIAN') {
+            setError('Access denied: Librarian privileges required');
+            setLoading(false);
+            return;
+        }
+
+        setLoading(true);
+        setError(null);
+        try {
+            
+            const results = await Promise.allSettled([
+                bookService.getAllBooks({ page_size: 1 }), 
+                loanService.getAllLoans({ page_size: 100 }),
+                fineService.getOutstandingFines(),
+                reservationService.getAllReservations({ page_size: 100 }),
+            ]);
+
+            const [booksResult, loansResult, finesResult, reservationsResult] = results;
+
+            
+            let totalBooks = 0;
+            let availableBooks = 0;
+            if (booksResult.status === 'fulfilled') {
+                totalBooks = booksResult.value.data.count || booksResult.value.data.length || 0;
+                if (booksResult.value.data.results) {
+                    availableBooks = booksResult.value.data.results.filter((b) => b.available_copies > 0).length;
+                } else if (Array.isArray(booksResult.value.data)) {
+                    availableBooks = booksResult.value.data.filter((b) => b.available_copies > 0).length;
+                }
+            }
+
+            // Handle loans data
+            let activeLoans = 0;
+            let overdueLoans = 0;
+            let recentLoansData = [];
+            if (loansResult.status === 'fulfilled') {
+                const loans = loansResult.value.data.results || loansResult.value.data || [];
+                activeLoans = loans.filter((l) => l.status === 'ACTIVE').length;
+                overdueLoans = loans.filter((l) => l.is_overdue).length;
+                recentLoansData = loans.slice(0, 5);
+            }
+
+            // Handle fines data
+            let totalFines = 0;
+            if (finesResult.status === 'fulfilled') {
+                const fines = finesResult.value.data.results || finesResult.value.data || [];
+                totalFines = fines.reduce((sum, f) => sum + parseFloat(f.amount), 0);
+            }
+
+            // Handle reservations data
+            let pendingReservations = 0;
+            if (reservationsResult.status === 'fulfilled') {
+                const reservations = reservationsResult.value.data.results || reservationsResult.value.data || [];
+                pendingReservations = reservations.filter((r) => r.status === 'PENDING').length;
+            }
+
+            setStats({
+                totalBooks,
+                availableBooks,
+                activeLoans,
+                overdueLoans,
+                pendingReservations,
+                outstandingFines: totalFines,
+            });
+
+            setRecentLoans(recentLoansData);
+
+            
+            const failedApis = results.filter(r => r.status === 'rejected');
+            if (failedApis.length > 0) {
+                console.warn(`${failedApis.length} API(s) failed to load`);
+                setError('Some data could not be loaded. Please refresh the page.');
+            }
+        } catch (err) {
+            setError('Failed to load dashboard data: ' + (err.message || 'Unknown error'));
+            console.error('Dashboard loading error:', err);
+        } finally {
+            setLoading(false);
+        }
+    }, [user]);
+
+    useEffect(() => {
+        const fetchData = async () => {
+            await loadDashboardData();
+        };
+        fetchData();
+    }, [loadDashboardData]);
+
+    // Role check
+    if (!isAuthenticated) {
+        return <Navigate to="/login" replace />;
+    }
+    
+    if (user?.role?.toUpperCase() !== 'LIBRARIAN') {
+        return <Navigate to="/" replace />;
+    }
+
+    if (loading) return <LoadingSpinner fullScreen />;
+
+    return (
+            <div>
+                <h1 style={{ margin: '0 0 24px 0', fontSize: '32px', fontWeight: 'bold' }}>
+                    Dashboard - Welcome, {user?.username || 'Librarian'}
+                </h1>
+
+                {error && <AlertBox type="error" message={error} onClose={() => setError(null)} />}
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '20px', marginBottom: '40px' }}>
+                    <StatsCard title="Total Books" value={stats.totalBooks.toLocaleString()} icon="📚" />
+                    <StatsCard title="Available" value={stats.availableBooks.toLocaleString()} icon="✅" />
+                    <StatsCard title="Active Loans" value={stats.activeLoans.toLocaleString()} icon="📤" />
+                    <StatsCard title="Overdue" value={stats.overdueLoans.toLocaleString()} icon="⚠️" />
+                    <StatsCard title="Reservations" value={stats.pendingReservations.toLocaleString()} icon="⏰" />
+                    <StatsCard
+                        title="Outstanding Fines"
+                        value={`$${stats.outstandingFines.toFixed(2)}`}
+                        icon="💰"
+                    />
+                </div>
+
+                <Card title="Recent Activity">
+                    {recentLoans.length > 0 ? (
+                        <div style={{ fontSize: '14px' }}>
+                            {recentLoans.map((loan, idx) => (
+                                <div
+                                    key={loan.id || idx}
+                                    style={{
+                                        padding: '12px 0',
+                                        borderBottom: idx < recentLoans.length - 1 ? '1px solid #e5e7eb' : 'none',
+                                    }}
+                                >
+                                    <p style={{ margin: 0, fontWeight: '500' }}>
+                                        {loan.patron_email || loan.patron?.email} - {loan.book_title || loan.book?.title}
+                                    </p>
+                                    <p style={{ margin: '4px 0 0 0', color: '#6b7280', fontSize: '12px' }}>
+                                        Due: {new Date(loan.due_date).toLocaleDateString()}
+                                    </p>
+                                </div>
+                            ))}
+                        </div>
+                    ) : (
+                        <p style={{ color: '#6b7280' }}>No recent activity</p>
+                    )}
+                </Card>
+            </div>
+    );
+};
+
+export const LibrarianInventory = () => {
+    const { user, isAuthenticated } = useAuth();
+    const [books, setBooks] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
+    const [searchTerm, setSearchTerm] = useState('');
+    const [isFormOpen, setIsFormOpen] = useState(false);
+    const [formData, setFormData] = useState({
+        isbn: '', title: '', author: '', subject_category: '',
+        publisher: '', publication_date: '', genre: '', description: ''
+    });
+    const [formError, setFormError] = useState(null);
+    const [formSuccess, setFormSuccess] = useState(null);
+    const [currentPage, setCurrentPage] = useState(1);
+    const [totalPages, setTotalPages] = useState(1);
+
+    const loadBooks = useCallback(async () => {
+        setLoading(true);
+        setError(null);
+        try {
+            const params = {
+                page: currentPage,
+                page_size: 20,
+                ...(searchTerm && { search: searchTerm })
+            };
+            const response = await bookService.getAllBooks(params);
+            const data = response.data;
+            setBooks(data.results || data || []);
+            setTotalPages(Math.ceil((data.count || (data.results?.length || 0)) / 20));
+        } catch (err) {
+            setError('Failed to load inventory: ' + (err.message || 'Unknown error'));
+            console.error('Inventory loading error:', err);
+        } finally {
+            setLoading(false);
+        }
+    }, [searchTerm, currentPage]);
+
+    useEffect(() => {
+        // Debounce search
+        const timer = setTimeout(() => {
+            loadBooks();
+        }, 500);
+        
+        return () => clearTimeout(timer);
+    }, [searchTerm, currentPage, loadBooks]);
+
+    // Role check
+    if (!isAuthenticated || user?.role?.toUpperCase() !== 'LIBRARIAN') {
+        return <Navigate to="/" replace />;
+    }
+    const handleAddBook = async (e) => {
+        e.preventDefault();
+        setFormError(null);
+        try {
+            await bookService.createBook(formData);
+            setFormSuccess(`"${formData.title}" added successfully.`);
+            setFormData({ isbn: '', title: '', author: '', subject_category: '',
+            publisher: '', publication_date: '', genre: '', description: '' });
+            setIsFormOpen(false);
+            loadBooks(); // refresh the table
+            setTimeout(() => setFormSuccess(null), 3000);
+        } catch (err) {
+            setFormError(err.response?.data ? JSON.stringify(err.response.data) : err.message);
+        }
+};
+
+    return (
+     <div>  
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
+        <h1 style={{ margin: 0, fontSize: '32px', fontWeight: 'bold' }}>Inventory Management</h1>
+        <button
+            onClick={() => setIsFormOpen(o => !o)}
+            style={{
+                padding: '10px 20px', backgroundColor: '#3b82f6', color: 'white',
+                border: 'none', borderRadius: '8px', fontSize: '15px',
+                fontWeight: '600', cursor: 'pointer'
+            }}
+    >
+            {isFormOpen ? '✕ Cancel' : '+ Add Book'}
+        </button>
+    </div>
+
+    {formSuccess && <AlertBox type="success" message={formSuccess} />}
+
+    {isFormOpen && (
+     <div style={{
+        backgroundColor: 'white', border: '1px solid #e5e7eb',
+        borderRadius: '12px', padding: '24px', marginBottom: '24px'
+     }}>
+        <h2 style={{ margin: '0 0 20px 0', fontSize: '18px', fontWeight: '600' }}>New Book</h2>
+        {formError && <AlertBox type="error" message={formError} onClose={() => setFormError(null)} />}
+        <form onSubmit={handleAddBook}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                {[
+                    { label: 'ISBN *', key: 'isbn', type: 'text', placeholder: '978-3-16-148410-0' },
+                    { label: 'Title *', key: 'title', type: 'text', placeholder: 'Book title' },
+                    { label: 'Author *', key: 'author', type: 'text', placeholder: 'Author name' },
+                    { label: 'Publisher *', key: 'publisher', type: 'text', placeholder: 'Publisher name' },
+                    { label: 'Subject Category *', key: 'subject_category', type: 'text', placeholder: 'e.g. Computer Science' },
+                    { label: 'Publication Date *', key: 'publication_date', type: 'date', placeholder: '' },
+                ].map(({ label, key, type, placeholder }) => (
+                    <div key={key}>
+                        <label style={{ display: 'block', fontSize: '13px', fontWeight: '500', marginBottom: '6px', color: '#374151' }}>
+                            {label}
+                        </label>
+                        <input
+                            type={type}
+                            required
+                            placeholder={placeholder}
+                            value={formData[key]}
+                            onChange={e => setFormData(d => ({ ...d, [key]: e.target.value }))}
+                            style={{
+                                width: '100%', padding: '9px 12px', border: '1px solid #d1d5db',
+                                borderRadius: '6px', fontSize: '14px', boxSizing: 'border-box', backgroundColor: 'white',
+                                color: '#111827',  colorScheme: 'light', boxShadow: '0 0 0 1px #d1d5db',
+                            }}
+                        />
+                    </div>
+                ))}
+                <div>
+                    <label style={{ display: 'block', fontSize: '13px', fontWeight: '500', marginBottom: '6px', color: '#374151' }}>
+                        Genre *
+                    </label>
+                    <select
+                        required
+                        value={formData.genre}
+                        onChange={e => setFormData(d => ({ ...d, genre: e.target.value }))}
+                        style={{
+                            width: '100%', padding: '9px 12px', border: '1px solid #d1d5db',
+                            borderRadius: '6px', fontSize: '14px', boxSizing: 'border-box'
+                        }}
+                    >
+                        <option value="">Select genre</option>
+                        {['FICTION','NON_FICTION','SCIENCE','HISTORY','BIOGRAPHY','MYSTERY','REFERENCE','EDUCATIONAL','OTHER']
+                            .map(g => <option key={g} value={g}>{g.replace('_', ' ')}</option>)}
+                    </select>
+                </div>
+                <div style={{ gridColumn: '1 / -1' }}>
+                    <label style={{ display: 'block', fontSize: '13px', fontWeight: '500', marginBottom: '6px', color: '#374151' }}>
+                        Description
+                    </label>
+                    <textarea
+                        rows={3}
+                        placeholder="Optional description..."
+                        value={formData.description}
+                        onChange={e => setFormData(d => ({ ...d, description: e.target.value }))}
+                        style={{
+                            width: '100%', padding: '9px 12px', border: '1px solid #d1d5db',
+                            borderRadius: '6px', fontSize: '14px', resize: 'vertical', boxSizing: 'border-box'
+                        }}
+                    />
+                </div>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '20px' }}>
+                <button type="button" onClick={() => setIsFormOpen(false)}
+                    style={{ padding: '9px 20px', border: '1px solid #d1d5db', borderRadius: '6px', background: 'white', cursor: 'pointer', fontSize: '14px', color: '#374151', }}>
+                    Cancel
+                </button>
+                <button type="submit"
+                    style={{ padding: '9px 20px', backgroundColor: '#3b82f6', color: 'white', border: 'none', borderRadius: '6px', fontWeight: '600', cursor: 'pointer', fontSize: '14px' }}>
+                    Add Book
+                </button>
+            </div>
+        </form>
+        </div>
+    )}
+
+
+                <input
+                    type="text"
+                    placeholder="Search by title, author, or ISBN..."
+                    value={searchTerm}
+                    onChange={(e) => {
+                        setSearchTerm(e.target.value);
+                        setCurrentPage(1); // Reset to first page on new search
+                    }}
+                    style={{
+                        width: '100%',
+                        marginBottom: '24px',
+                        padding: '12px 16px',
+                        border: '1px solid #d1d5db',
+                        borderRadius: '8px',
+                        fontSize: '16px',
+                    }}
+                />
+
+                {loading ? (
+                    <LoadingSpinner />
+                ) : books.length > 0 ? (
+                    <>
+                        <div style={{ overflowX: 'auto' }}>
+                            <table style={{ width: '100%', borderCollapse: 'collapse', color: '#111827' }}>
+                                <thead>
+                                    <tr style={{ backgroundColor: '#f3f4f6', borderBottom: '2px solid #e5e7eb' }}>
+                                        <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600' }}>ISBN</th>
+                                        <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600' }}>Title</th>
+                                        <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600' }}>Author</th>
+                                        <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600' }}>Total Copies</th>
+                                        <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600' }}>Available</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {books.map((book) => (
+                                        <tr key={book.id || book.isbn} style={{ borderBottom: '1px solid #e5e7eb' }}>
+                                            <td style={{ padding: '12px', fontSize: '14px' }}>{book.isbn || 'N/A'}</td>
+                                            <td style={{ padding: '12px', fontSize: '14px', fontWeight: '500' }}>{book.title}</td>
+                                            <td style={{ padding: '12px', fontSize: '14px' }}>{book.author || 'Unknown'}</td>
+                                            <td style={{ padding: '12px', fontSize: '14px' }}>{book.total_copies || 0}</td>
+                                            <td style={{ padding: '12px', fontSize: '14px', color: (book.available_copies || 0) > 0 ? '#10b981' : '#ef4444' }}>
+                                                {book.available_copies || 0}
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                        
+                        {/* Pagination */}
+                        {totalPages > 1 && (
+                            <div style={{ 
+                                display: 'flex', 
+                                justifyContent: 'center', 
+                                gap: '8px', 
+                                marginTop: '24px' 
+                            }}>
+                                <button
+                                    onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                                    disabled={currentPage === 1}
+                                    style={{
+                                        padding: '8px 12px',
+                                        backgroundColor: currentPage === 1 ? '#e5e7eb' : '#3b82f6',
+                                        color: currentPage === 1 ? '#6b7280' : 'white',
+                                        border: 'none',
+                                        borderRadius: '4px',
+                                        cursor: currentPage === 1 ? 'not-allowed' : 'pointer'
+                                    }}
+                                >
+                                    Previous
+                                </button>
+                                <span style={{ padding: '8px 12px' }}>
+                                    Page {currentPage} of {totalPages}
+                                </span>
+                                <button
+                                    onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                                    disabled={currentPage === totalPages}
+                                    style={{
+                                        padding: '8px 12px',
+                                        backgroundColor: currentPage === totalPages ? '#e5e7eb' : '#3b82f6',
+                                        color: currentPage === totalPages ? '#6b7280' : 'white',
+                                        border: 'none',
+                                        borderRadius: '4px',
+                                        cursor: currentPage === totalPages ? 'not-allowed' : 'pointer'
+                                    }}
+                                >
+                                    Next
+                                </button>
+                            </div>
+                        )}
+                    </>
+                ) : (
+                    <div style={{ textAlign: 'center', padding: '40px', color: '#6b7280' }}>
+                        {searchTerm ? 'No books match your search' : 'No books found in inventory'}
+                    </div>
+                )}
+            </div>
+    );
+};
+
+export const LibrarianLoans = () => {
+    const { user, isAuthenticated } = useAuth();
+    const [loans, setLoans] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
+    const [filter, setFilter] = useState('all');
+
+    const loadLoans = useCallback(async () => {
+        setLoading(true);
+        setError(null);
+        try {
+            let response;
+            if (filter === 'overdue') {
+                response = await loanService.getOverdueLoans();
+            } else {
+                response = await loanService.getAllLoans({ page_size: 100 });
+            }
+            const allLoans = response.data.results || response.data || [];
+            
+            let filteredLoans = allLoans;
+            if (filter === 'active') {
+                filteredLoans = allLoans.filter((l) => l.status === 'ACTIVE');
+            }
+            
+            setLoans(filteredLoans);
+        } catch (err) {
+            setError('Failed to load loans: ' + (err.message || 'Unknown error'));
+            console.error('Loans loading error:', err);
+        } finally {
+            setLoading(false);
+        }
+    }, [filter]);
+
+    useEffect(() => {;
+        const fetchData = async () => {
+            await loadLoans();
+        };
+        fetchData();
+    }, [loadLoans]);
+
+    // Role check
+    if (!isAuthenticated || user?.role?.toUpperCase() !== 'LIBRARIAN') {
+        return <Navigate to="/" replace />;
+    }
+
+    return (
+            <div>
+                <h1 style={{ margin: '0 0 24px 0', fontSize: '32px', fontWeight: 'bold' }}>Loan Management</h1>
+
+                {error && <AlertBox type="error" message={error} onClose={() => setError(null)} />}
+
+                <div style={{ marginBottom: '24px', display: 'flex', gap: '12px' }}>
+                    {['all', 'active', 'overdue'].map((f) => (
+                        <button
+                            key={f}
+                            onClick={() => setFilter(f)}
+                            style={{
+                                padding: '8px 16px',
+                                backgroundColor: filter === f ? '#3b82f6' : '#e5e7eb',
+                                color: filter === f ? 'white' : '#111',
+                                border: 'none',
+                                borderRadius: '4px',
+                                cursor: 'pointer',
+                                fontWeight: '500',
+                                transition: 'all 0.2s'
+                            }}
+                        >
+                            {f.toUpperCase()}
+                        </button>
+                    ))}
+                </div>
+
+                {loading ? (
+                    <LoadingSpinner />
+                ) : loans.length > 0 ? (
+                    <div style={{ overflowX: 'auto' }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                            <thead>
+                                <tr style={{ backgroundColor: '#f3f4f6', borderBottom: '2px solid #e5e7eb' }}>
+                                    <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600' }}>Patron</th>
+                                    <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600' }}>Book</th>
+                                    <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600' }}>Borrowed Date</th>
+                                    <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600' }}>Due Date</th>
+                                    <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600' }}>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {loans.map((loan) => (
+                                    <tr key={loan.id} style={{ borderBottom: '1px solid #e5e7eb' }}>
+                                        <td style={{ padding: '12px', fontSize: '14px' }}>
+                                            {loan.patron_email || loan.patron?.email || 'N/A'}
+                                        </td>
+                                        <td style={{ padding: '12px', fontSize: '14px' }}>
+                                            {loan.book_title || loan.book?.title || 'N/A'}
+                                        </td>
+                                        <td style={{ padding: '12px', fontSize: '14px' }}>
+                                            {loan.borrow_date ? new Date(loan.borrow_date).toLocaleDateString() : 'N/A'}
+                                        </td>
+                                        <td style={{ padding: '12px', fontSize: '14px' }}>
+                                            {loan.due_date ? new Date(loan.due_date).toLocaleDateString() : 'N/A'}
+                                        </td>
+                                        <td style={{ padding: '12px', fontSize: '14px' }}>
+                                            <span
+                                                style={{
+                                                    backgroundColor: loan.is_overdue ? '#fecaca' : '#dcfce7',
+                                                    color: loan.is_overdue ? '#991b1b' : '#166534',
+                                                    padding: '4px 8px',
+                                                    borderRadius: '4px',
+                                                    fontSize: '12px',
+                                                    fontWeight: '600',
+                                                    display: 'inline-block'
+                                                }}
+                                            >
+                                                {loan.is_overdue ? 'OVERDUE' : (loan.status || 'ACTIVE')}
+                                            </span>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                ) : (
+                    <div style={{ textAlign: 'center', padding: '40px', color: '#6b7280' }}>
+                        No {filter !== 'all' ? filter : ''} loans found
+                    </div>
+                )}
+            </div>
+    );
+};
+
+export const LibrarianFines = () => {
+    const { user, isAuthenticated } = useAuth();
+    const [fines, setFines] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
+
+    const loadFines = useCallback(async () => {
+        setLoading(true);
+        setError(null);
+        try {
+            const response = await fineService.getAllFines({ page_size: 100 });
+            setFines(response.data.results || response.data || []);
+        } catch (err) {
+            setError('Failed to load fines: ' + (err.message || 'Unknown error'));
+            console.error('Fines loading error:', err);
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        const fetchData = async () => {
+            await loadFines();
+        }
+        fetchData();
+    }, [loadFines]);
+
+    // Role check
+    if (!isAuthenticated || user?.role?.toUpperCase() !== 'LIBRARIAN') {
+        return <Navigate to="/" replace />;
+    }
+
+    const totalOutstanding = fines
+        .filter((f) => !f.is_paid)
+        .reduce((sum, f) => sum + parseFloat(f.amount || 0), 0);
+
+    return (
+            <div>
+                <h1 style={{ margin: '0 0 24px 0', fontSize: '32px', fontWeight: 'bold' }}>Fine Management</h1>
+
+                {error && <AlertBox type="error" message={error} onClose={() => setError(null)} />}
+
+                <div style={{ backgroundColor: 'white', padding: '20px', borderRadius: '8px', marginBottom: '24px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
+                    <p style={{ margin: '0 0 8px 0', fontSize: '14px', color: '#6b7280' }}>Total Outstanding Fines</p>
+                    <p style={{ margin: 0, fontSize: '36px', fontWeight: 'bold', color: '#ef4444' }}>
+                        ${totalOutstanding.toFixed(2)}
+                    </p>
+                </div>
+
+                {loading ? (
+                    <LoadingSpinner />
+                ) : fines.length > 0 ? (
+                    <div style={{ overflowX: 'auto' }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                            <thead>
+                                <tr style={{ backgroundColor: '#f3f4f6', borderBottom: '2px solid #e5e7eb' }}>
+                                    <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600' }}>Patron</th>
+                                    <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600' }}>Book</th>
+                                    <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600' }}>Amount</th>
+                                    <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600' }}>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {fines.map((fine) => (
+                                    <tr key={fine.id} style={{ borderBottom: '1px solid #e5e7eb' }}>
+                                        <td style={{ padding: '12px', fontSize: '14px' }}>
+                                            {fine.patron_email || fine.patron?.email || 'N/A'}
+                                        </td>
+                                        <td style={{ padding: '12px', fontSize: '14px' }}>
+                                            {fine.book_title || fine.book?.title || 'N/A'}
+                                        </td>
+                                        <td style={{ padding: '12px', fontSize: '14px', fontWeight: '600' }}>
+                                            ${parseFloat(fine.amount || 0).toFixed(2)}
+                                        </td>
+                                        <td style={{ padding: '12px', fontSize: '14px' }}>
+                                            <span
+                                                style={{
+                                                    backgroundColor: fine.is_paid ? '#dcfce7' : '#fecaca',
+                                                    color: fine.is_paid ? '#166534' : '#991b1b',
+                                                    padding: '4px 8px',
+                                                    borderRadius: '4px',
+                                                    fontSize: '12px',
+                                                    fontWeight: '600',
+                                                    display: 'inline-block'
+                                                }}
+                                            >
+                                                {fine.is_paid ? 'PAID' : 'UNPAID'}
+                                            </span>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                ) : (
+                    <div style={{ textAlign: 'center', padding: '40px', color: '#6b7280' }}>
+                        No fines found
+                    </div>
+                )}
+            </div>
+    );
+};
+
+
+export const LibrarianReservations = () => {
+    const { user, isAuthenticated } = useAuth();
+    const [reservations, setReservations] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
+    const [successMsg, setSuccessMsg] = useState(null);
+    const [filter, setFilter] = useState('all');
+    const [fulfilling, setFulfilling] = useState(null); // id of reservation being fulfilled
+
+    const loadReservations = useCallback(async () => {
+        setLoading(true);
+        setError(null);
+        try {
+            const response = await reservationService.getAllReservations({ page_size: 100 });
+            setReservations(response.data.results || response.data || []);
+        } catch (err) {
+            setError('Failed to load reservations: ' + (err.message || 'Unknown error'));
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        loadReservations();
+    }, [loadReservations]);
+
+    if (!isAuthenticated || user?.role?.toUpperCase() !== 'LIBRARIAN') {
+        return <Navigate to="/" replace />;
+    }
+
+    const filtered = reservations.filter((r) => {
+        if (filter === 'all') return true;
+        return r.status?.toUpperCase() === filter.toUpperCase();
+    });
+
+    const handleFulfill = async (id) => {
+        setFulfilling(id);
+        try {
+            await reservationService.fulfillReservation(id);
+            setSuccessMsg('Reservation fulfilled successfully.');
+            loadReservations();
+        } catch (err) {
+            setError('Failed to fulfill reservation: ' + (err.response?.data?.error || err.message));
+        } finally {
+            setFulfilling(null);
+            setTimeout(() => setSuccessMsg(null), 3000);
+        }
+    };
+
+    const statusColor = (status) => {
+        switch (status?.toUpperCase()) {
+            case 'PENDING': return { bg: '#fef3c7', color: '#92400e' };
+            case 'FULFILLED': return { bg: '#dcfce7', color: '#166534' };
+            case 'CANCELLED': return { bg: '#fee2e2', color: '#991b1b' };
+            default: return { bg: '#f3f4f6', color: '#374151' };
+        }
+    };
+
+    return (
+        <div>
+            <h1 style={{ margin: '0 0 8px 0', fontSize: '32px', fontWeight: 'bold' }}>Reservations</h1>
+            <p style={{ margin: '0 0 24px 0', color: '#6b7280', fontSize: '14px' }}>
+                {reservations.length} total reservation{reservations.length !== 1 ? 's' : ''}
+            </p>
+
+            {error && <AlertBox type="error" message={error} onClose={() => setError(null)} />}
+            {successMsg && <AlertBox type="success" message={successMsg} />}
+
+            {/* Filter Tabs */}
+            <div style={{ marginBottom: '24px', display: 'flex', gap: '8px' }}>
+                {['all', 'PENDING', 'FULFILLED', 'CANCELLED'].map((f) => (
+                    <button
+                        key={f}
+                        onClick={() => setFilter(f)}
+                        style={{
+                            padding: '8px 16px',
+                            backgroundColor: filter === f ? '#3b82f6' : '#e5e7eb',
+                            color: filter === f ? 'white' : '#374151',
+                            border: 'none',
+                            borderRadius: '6px',
+                            cursor: 'pointer',
+                            fontWeight: '500',
+                            fontSize: '13px',
+                        }}
+                    >
+                        {f === 'all' ? 'All' : f.charAt(0) + f.slice(1).toLowerCase()}
+                        {f !== 'all' && (
+                            <span style={{
+                                marginLeft: '6px',
+                                backgroundColor: filter === f ? 'rgba(255,255,255,0.3)' : '#d1d5db',
+                                borderRadius: '10px',
+                                padding: '1px 7px',
+                                fontSize: '11px',
+                            }}>
+                                {reservations.filter(r => r.status?.toUpperCase() === f).length}
+                            </span>
+                        )}
+                    </button>
+                ))}
+            </div>
+
+            {loading ? (
+                <LoadingSpinner />
+            ) : filtered.length > 0 ? (
+                <div style={{ overflowX: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                        <thead>
+                            <tr style={{ backgroundColor: '#f3f4f6', borderBottom: '2px solid #e5e7eb' }}>
+                                <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600', fontSize: '13px' }}>Patron</th>
+                                <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600', fontSize: '13px' }}>Book</th>
+                                <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600', fontSize: '13px' }}>Queue Position</th>
+                                <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600', fontSize: '13px' }}>Reserved On</th>
+                                <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600', fontSize: '13px' }}>Status</th>
+                                <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600', fontSize: '13px' }}>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {filtered.map((res) => {
+                                const sc = statusColor(res.status);
+                                return (
+                                    <tr key={res.id} style={{ borderBottom: '1px solid #e5e7eb' }}>
+                                        <td style={{ padding: '12px', fontSize: '14px' }}>
+                                            {res.patron_email || res.patron?.email || 'N/A'}
+                                        </td>
+                                        <td style={{ padding: '12px', fontSize: '14px', fontWeight: '500' }}>
+                                            {res.book_title || res.book?.title || 'N/A'}
+                                        </td>
+                                        <td style={{ padding: '12px', fontSize: '14px', textAlign: 'center' }}>
+                                            <span style={{
+                                                backgroundColor: '#dbeafe',
+                                                color: '#1e40af',
+                                                borderRadius: '50%',
+                                                width: '28px',
+                                                height: '28px',
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                                fontWeight: '700',
+                                                fontSize: '13px',
+                                            }}>
+                                                {res.queue_position || '—'}
+                                            </span>
+                                        </td>
+                                        <td style={{ padding: '12px', fontSize: '14px', color: '#6b7280' }}>
+                                            {res.created_at ? new Date(res.created_at).toLocaleDateString() : 'N/A'}
+                                        </td>
+                                        <td style={{ padding: '12px', fontSize: '14px' }}>
+                                            <span style={{
+                                                backgroundColor: sc.bg,
+                                                color: sc.color,
+                                                padding: '4px 10px',
+                                                borderRadius: '4px',
+                                                fontSize: '12px',
+                                                fontWeight: '600',
+                                            }}>
+                                                {res.status || 'PENDING'}
+                                            </span>
+                                        </td>
+                                        <td style={{ padding: '12px' }}>
+                                            {res.status?.toUpperCase() === 'PENDING' ? (
+                                                <button
+                                                    onClick={() => handleFulfill(res.id)}
+                                                    disabled={fulfilling === res.id}
+                                                    style={{
+                                                        backgroundColor: fulfilling === res.id ? '#9ca3af' : '#10b981',
+                                                        color: 'white',
+                                                        border: 'none',
+                                                        padding: '6px 14px',
+                                                        borderRadius: '4px',
+                                                        cursor: fulfilling === res.id ? 'not-allowed' : 'pointer',
+                                                        fontSize: '13px',
+                                                        fontWeight: '600',
+                                                    }}
+                                                >
+                                                    {fulfilling === res.id ? 'Processing...' : 'Fulfill'}
+                                                </button>
+                                            ) : (
+                                                <span style={{ color: '#9ca3af', fontSize: '13px' }}>—</span>
+                                            )}
+                                        </td>
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                    </table>
+                </div>
+            ) : (
+                <div style={{ textAlign: 'center', padding: '60px', color: '#6b7280' }}>
+                    <div style={{ fontSize: '48px', marginBottom: '12px' }}>⏰</div>
+                    <p style={{ margin: 0 }}>No {filter !== 'all' ? filter.toLowerCase() : ''} reservations found</p>
+                </div>
+            )}
+        </div>
+    );
+};
+
+
+export const LibrarianPatrons = () => {
+    const { user, isAuthenticated } = useAuth();
+    const [loans, setLoans] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
+    const [searchTerm, setSearchTerm] = useState('');
+    const [processingReturn, setProcessingReturn] = useState(null);
+const [successMsg, setSuccessMsg] = useState(null);
+
+    const loadLoans = useCallback(async () => {
+        setLoading(true);
+        setError(null);
+        try {
+            const response = await loanService.getAllLoans({ page_size: 100 });
+            setLoans(response.data.results || response.data || []);
+        } catch (err) {
+            setError('Failed to load patron data: ' + (err.message || 'Unknown error'));
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        loadLoans();
+    }, [loadLoans]);
+
+    if (!isAuthenticated || user?.role?.toUpperCase() !== 'LIBRARIAN') {
+        return <Navigate to="/" replace />;
+    }
+
+    // Group loans by patron email to build patron list
+    const patronMap = {};
+    loans.forEach((loan) => {
+        const email = loan.patron_email || loan.patron?.email || 'Unknown';
+        if (!patronMap[email]) {
+            patronMap[email] = { email, activeLoans: 0, overdueLoans: 0, totalLoans: 0, loans: [] };
+        }
+        patronMap[email].totalLoans += 1;
+        if (loan.status === 'ACTIVE') patronMap[email].activeLoans += 1;
+        if (loan.is_overdue) patronMap[email].overdueLoans += 1;
+        patronMap[email].loans.push(loan);
+    });
+
+    const patrons = Object.values(patronMap).filter((p) =>
+        p.email.toLowerCase().includes(searchTerm.toLowerCase())
+    );
+
+    const handleReturn = async (loanId) => {
+        setProcessingReturn(loanId);
+        try {
+            await loanService.returnBook(loanId);
+            setSuccessMsg('Book returned successfully.');
+            loadLoans();
+        } catch (err) {
+            setError('Failed to process return: ' + (err.response?.data?.error || err.message));
+        } finally {
+            setProcessingReturn(null);
+            setTimeout(() => setSuccessMsg(null), 3000);
+        }
+    };
+
+    return (
+        <div>
+            <h1 style={{ margin: '0 0 8px 0', fontSize: '32px', fontWeight: 'bold' }}>Patrons</h1>
+            <p style={{ margin: '0 0 24px 0', color: '#6b7280', fontSize: '14px' }}>
+                {patrons.length} patron{patrons.length !== 1 ? 's' : ''} with loan history
+            </p>
+
+            {error && <AlertBox type="error" message={error} onClose={() => setError(null)} />}
+            {successMsg && <AlertBox type="success" message={successMsg} />}
+
+            {/* Summary Stats */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '16px', marginBottom: '24px' }}>
+                {[
+                    { label: 'Total Patrons', value: patrons.length, icon: '👥', color: '#3b82f6' },
+                    { label: 'Active Loans', value: loans.filter(l => l.status === 'ACTIVE').length, icon: '📤', color: '#10b981' },
+                    { label: 'Overdue', value: loans.filter(l => l.is_overdue).length, icon: '⚠️', color: '#ef4444' },
+                ].map((stat) => (
+                    <div key={stat.label} style={{
+                        backgroundColor: 'white',
+                        borderRadius: '8px',
+                        padding: '16px',
+                        boxShadow: '0 1px 3px rgba(0,0,0,0.08)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '12px',
+                    }}>
+                        <span style={{ fontSize: '28px' }}>{stat.icon}</span>
+                        <div>
+                            <div style={{ fontSize: '12px', color: '#6b7280', fontWeight: '500' }}>{stat.label}</div>
+                            <div style={{ fontSize: '24px', fontWeight: '700', color: stat.color }}>{stat.value}</div>
+                        </div>
+                    </div>
+                ))}
+            </div>
+
+            {/* Search */}
+            <input
+                type="text"
+                placeholder="Search by patron email..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                style={{
+                    width: '100%',
+                    marginBottom: '24px',
+                    padding: '12px 16px',
+                    border: '1px solid #d1d5db',
+                    borderRadius: '8px',
+                    fontSize: '15px',
+                    boxSizing: 'border-box',
+                }}
+            />
+
+            {loading ? (
+                <LoadingSpinner />
+            ) : patrons.length > 0 ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                    {patrons.map((patron) => (
+                        <div key={patron.email} style={{
+                            backgroundColor: 'white',
+                            borderRadius: '8px',
+                            boxShadow: '0 1px 3px rgba(0,0,0,0.08)',
+                            overflow: 'hidden',
+                            border: patron.overdueLoans > 0 ? '1px solid #fecaca' : '1px solid #e5e7eb',
+                        }}>
+                            {/* Patron Header */}
+                            <div style={{
+                                padding: '16px 20px',
+                                borderBottom: '1px solid #f3f4f6',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                backgroundColor: patron.overdueLoans > 0 ? '#fff5f5' : '#fafafa',
+                            }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                                    <div style={{
+                                        width: '36px', height: '36px', borderRadius: '50%',
+                                        backgroundColor: '#dbeafe', display: 'flex',
+                                        alignItems: 'center', justifyContent: 'center',
+                                        fontSize: '16px', fontWeight: '700', color: '#1e40af',
+                                    }}>
+                                        {patron.email[0].toUpperCase()}
+                                    </div>
+                                    <div>
+                                        <p style={{ margin: 0, fontWeight: '600', fontSize: '15px' }}>{patron.email}</p>
+                                        <p style={{ margin: 0, fontSize: '12px', color: '#6b7280' }}>
+                                            {patron.totalLoans} loan{patron.totalLoans !== 1 ? 's' : ''} total
+                                        </p>
+                                    </div>
+                                </div>
+                                <div style={{ display: 'flex', gap: '8px' }}>
+                                    {patron.activeLoans > 0 && (
+                                        <span style={{ backgroundColor: '#dcfce7', color: '#166534', padding: '3px 10px', borderRadius: '12px', fontSize: '12px', fontWeight: '600' }}>
+                                            {patron.activeLoans} active
+                                        </span>
+                                    )}
+                                    {patron.overdueLoans > 0 && (
+                                        <span style={{ backgroundColor: '#fee2e2', color: '#991b1b', padding: '3px 10px', borderRadius: '12px', fontSize: '12px', fontWeight: '600' }}>
+                                            {patron.overdueLoans} overdue
+                                        </span>
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* Patron's Active Loans */}
+                            {patron.loans.filter(l => l.status === 'ACTIVE').map((loan) => (
+                                <div key={loan.id} style={{
+                                    padding: '12px 20px',
+                                    borderBottom: '1px solid #f3f4f6',
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                }}>
+                                    <div>
+                                        <p style={{ margin: 0, fontSize: '14px', fontWeight: '500' }}>
+                                            📖 {loan.book_title || loan.book?.title || 'Unknown Book'}
+                                        </p>
+                                        <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: loan.is_overdue ? '#ef4444' : '#6b7280' }}>
+                                            Due: {loan.due_date ? new Date(loan.due_date).toLocaleDateString() : 'N/A'}
+                                            {loan.is_overdue && ' — OVERDUE'}
+                                        </p>
+                                    </div>
+                                    <button
+                                        onClick={() => handleReturn(loan.id)}
+                                        disabled={processingReturn === loan.id}
+                                        style={{
+                                            backgroundColor: processingReturn === loan.id ? '#9ca3af' : '#3b82f6',
+                                            color: 'white',
+                                            border: 'none',
+                                            padding: '6px 14px',
+                                            borderRadius: '4px',
+                                            cursor: processingReturn === loan.id ? 'not-allowed' : 'pointer',
+                                            fontSize: '13px',
+                                            fontWeight: '600',
+                                        }}
+                                    >
+                                        {processingReturn === loan.id ? 'Processing...' : 'Return Book'}
+                                    </button>
+                                </div>
+                            ))}
+                        </div>
+                    ))}
+                </div>
+            ) : (
+                <div style={{ textAlign: 'center', padding: '60px', color: '#6b7280' }}>
+                    <div style={{ fontSize: '48px', marginBottom: '12px' }}>👥</div>
+                    <p style={{ margin: 0 }}>{searchTerm ? 'No patrons match your search' : 'No patron activity yet'}</p>
+                </div>
+            )}
+        </div>
+    );
+};
+
+
+export const LibrarianLogs = () => {
+    const { user, isAuthenticated } = useAuth();
+    const [logs, setLogs] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
+    const [searchTerm, setSearchTerm] = useState('');
+    const [currentPage, setCurrentPage] = useState(1);
+    const [totalPages, setTotalPages] = useState(1);
+
+    const loadLogs = useCallback(async () => {
+        setLoading(true);
+        setError(null);
+        try {
+            const params = {
+                page: currentPage,
+                page_size: 25,
+                ...(searchTerm && { search: searchTerm }),
+            };
+            const response = await activityLogService.getAllLogs(params);
+            const data = response.data;
+            setLogs(data.results || data || []);
+            setTotalPages(Math.ceil((data.count || 1) / 25));
+        } catch (err) {
+            setError('Failed to load activity logs: ' + (err.message || 'Unknown error'));
+        } finally {
+            setLoading(false);
+        }
+    }, [currentPage, searchTerm]);
+
+    useEffect(() => {
+        const timer = setTimeout(() => loadLogs(), 400);
+        return () => clearTimeout(timer);
+    }, [loadLogs]);
+
+    if (!isAuthenticated || user?.role?.toUpperCase() !== 'LIBRARIAN') {
+        return <Navigate to="/" replace />;
+    }
+
+    const actionColor = (action) => {
+        if (!action) return { bg: '#f3f4f6', color: '#374151', icon: '📋' };
+        const a = action.toUpperCase();
+        if (a.includes('CHECKOUT')) return { bg: '#dbeafe', color: '#1e40af', icon: '📤' };
+        if (a.includes('RETURN')) return { bg: '#dcfce7', color: '#166534', icon: '📥' };
+        if (a.includes('FINE')) return { bg: '#fee2e2', color: '#991b1b', icon: '💰' };
+        if (a.includes('RESERVATION')) return { bg: '#fef3c7', color: '#92400e', icon: '⏰' };
+        if (a.includes('BOOK')) return { bg: '#f3e8ff', color: '#6b21a8', icon: '📚' };
+        return { bg: '#f3f4f6', color: '#374151', icon: '📋' };
+    };
+
+    return (
+        <div>
+            <h1 style={{ margin: '0 0 8px 0', fontSize: '32px', fontWeight: 'bold' }}>Activity Logs</h1>
+            <p style={{ margin: '0 0 24px 0', color: '#6b7280', fontSize: '14px' }}>
+                Full audit trail of all library activity
+            </p>
+
+            {error && <AlertBox type="error" message={error} onClose={() => setError(null)} />}
+
+            {/* Search */}
+            <input
+                type="text"
+                placeholder="Search by action or description..."
+                value={searchTerm}
+                onChange={(e) => {
+                    setSearchTerm(e.target.value);
+                    setCurrentPage(1);
+                }}
+                style={{
+                    width: '100%',
+                    marginBottom: '24px',
+                    padding: '12px 16px',
+                    border: '1px solid #d1d5db',
+                    borderRadius: '8px',
+                    fontSize: '15px',
+                    boxSizing: 'border-box',
+                }}
+            />
+
+            {loading ? (
+                <LoadingSpinner />
+            ) : logs.length > 0 ? (
+                <>
+                    <div style={{ backgroundColor: 'white', borderRadius: '8px', boxShadow: '0 1px 3px rgba(0,0,0,0.08)', overflow: 'hidden' }}>
+                        {logs.map((log, idx) => {
+                            const ac = actionColor(log.action);
+                            return (
+                                <div key={log.id || idx} style={{
+                                    padding: '14px 20px',
+                                    borderBottom: idx < logs.length - 1 ? '1px solid #f3f4f6' : 'none',
+                                    display: 'flex',
+                                    alignItems: 'flex-start',
+                                    gap: '14px',
+                                }}>
+                                    {/* Icon */}
+                                    <div style={{
+                                        width: '36px', height: '36px', borderRadius: '8px',
+                                        backgroundColor: ac.bg,
+                                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                        fontSize: '16px', flexShrink: 0,
+                                    }}>
+                                        {ac.icon}
+                                    </div>
+                                    {/* Content */}
+                                    <div style={{ flex: 1, minWidth: 0 }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px' }}>
+                                            <div>
+                                                <span style={{
+                                                    backgroundColor: ac.bg,
+                                                    color: ac.color,
+                                                    padding: '2px 8px',
+                                                    borderRadius: '4px',
+                                                    fontSize: '11px',
+                                                    fontWeight: '700',
+                                                    letterSpacing: '0.05em',
+                                                    marginRight: '8px',
+                                                }}>
+                                                    {log.action || 'UNKNOWN'}
+                                                </span>
+                                                <span style={{ fontSize: '13px', color: '#374151' }}>
+                                                    {log.user_email || log.user?.email || 'System'}
+                                                </span>
+                                            </div>
+                                            <span style={{ fontSize: '12px', color: '#9ca3af', flexShrink: 0 }}>
+                                                {log.timestamp ? new Date(log.timestamp).toLocaleString() : 'N/A'}
+                                            </span>
+                                        </div>
+                                        {log.description && (
+                                            <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: '#6b7280' }}>
+                                                {log.description}
+                                            </p>
+                                        )}
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+
+                    {/* Pagination */}
+                    {totalPages > 1 && (
+                        <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', marginTop: '24px', alignItems: 'center' }}>
+                            <button
+                                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                                disabled={currentPage === 1}
+                                style={{
+                                    padding: '8px 14px',
+                                    backgroundColor: currentPage === 1 ? '#e5e7eb' : '#3b82f6',
+                                    color: currentPage === 1 ? '#9ca3af' : 'white',
+                                    border: 'none', borderRadius: '4px',
+                                    cursor: currentPage === 1 ? 'not-allowed' : 'pointer',
+                                    fontWeight: '500',
+                                }}
+                            >
+                                Previous
+                            </button>
+                            <span style={{ padding: '8px 12px', fontSize: '14px', color: '#374151' }}>
+                                Page {currentPage} of {totalPages}
+                            </span>
+                            <button
+                                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                                disabled={currentPage === totalPages}
+                                style={{
+                                    padding: '8px 14px',
+                                    backgroundColor: currentPage === totalPages ? '#e5e7eb' : '#3b82f6',
+                                    color: currentPage === totalPages ? '#9ca3af' : 'white',
+                                    border: 'none', borderRadius: '4px',
+                                    cursor: currentPage === totalPages ? 'not-allowed' : 'pointer',
+                                    fontWeight: '500',
+                                }}
+                            >
+                                Next
+                            </button>
+                        </div>
+                    )}
+                </>
+            ) : (
+                <div style={{ textAlign: 'center', padding: '60px', color: '#6b7280' }}>
+                    <div style={{ fontSize: '48px', marginBottom: '12px' }}>📋</div>
+                    <p style={{ margin: 0 }}>{searchTerm ? 'No logs match your search' : 'No activity logged yet'}</p>
+                </div>
+            )}
+        </div>
+    );
+};

@@ -15,7 +15,7 @@ class CustomUserSerializer(serializers.ModelSerializer):
 class UserRegistrationSerializer(serializers.ModelSerializer):
     password1 = serializers.CharField(write_only=True)
     password2 = serializers.CharField(write_only=True)
-    role = serializers.ChoiceField(choices=profile.ROLE_CHOICES, default='CASHIER')
+    role = serializers.ChoiceField(choices=profile.ROLE_CHOICES, default='STUDENT')
 
     class Meta:
         model = CustomUser
@@ -35,11 +35,11 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
         return attrs
     
     def create(self, validated_data):
-        role = validated_data.pop('role', 'CASHIER')
+        role = validated_data.pop('role', 'STUDENT')
         password = validated_data.pop('password1')
         validated_data.pop('password2')
         user = CustomUser.objects.create_user(password=password, **validated_data)
-        # Ensure we don't create a duplicate profile if a post_save signal already created one.
+        
         profile.objects.update_or_create(user=user, defaults={'role': role})
         return user
     
