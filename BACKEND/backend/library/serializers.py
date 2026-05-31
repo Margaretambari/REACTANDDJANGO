@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .models import Book, BookCopy, Loan, Reservation, Fine, ActivityLog, Notification
+from .models import Book, BookCopy, Loan, Reservation, Fine, ActivityLog, Notification, FineConfiguration
 from accounts.models import CustomUser
 
 
@@ -130,3 +130,11 @@ class BookBulkImportSerializer(serializers.Serializer):
         if not value.name.endswith('.csv'):
             raise serializers.ValidationError("Only CSV files are allowed")
         return value
+    
+class FineConfigurationSerializer(serializers.ModelSerializer):
+    updated_by_email = serializers.CharField(source='updated_by.email', read_only=True, allow_null=True)
+
+    class Meta:
+        model = FineConfiguration
+        fields = ['id', 'flat_fee', 'daily_rate', 'weekly_interest_rate', 'updated_at', 'updated_by_email']
+        read_only_fields = ['updated_at', 'updated_by_email']

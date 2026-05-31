@@ -79,6 +79,7 @@ export const Sidebar = ({ role, activeLink }) => {
             { label: 'Loans', path: '/librarian/loans', icon: '📤' },
             { label: 'Reservations', path: '/librarian/reservations', icon: '⏰' },
             { label: 'Fines', path: '/librarian/fines', icon: '💰' },
+            { label: 'Fine Settings', path: '/librarian/fine-settings', icon: '⚙️' },
             { label: 'Activity Logs', path: '/librarian/logs', icon: '📋' },
         ],
         TEACHER: [
@@ -151,7 +152,7 @@ export const AppLayout = () => {
     const location = useLocation();
 
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh', width: '100%' }}>
             <Navbar user={user} />
             <div style={{ display: 'flex', flex: 1 }}>
                 <Sidebar role={user?.role} activeLink={location.pathname} />

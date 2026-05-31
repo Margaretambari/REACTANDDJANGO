@@ -134,7 +134,7 @@ export const StudentCatalog = () => {
 
     return (
             <div>
-                <h1 style={{ margin: '0 0 24px 0', fontSize: '32px', fontWeight: 'bold' }}>
+                <h1 style={{ margin: '0 0 24px 0', fontSize: '32px', fontWeight: 'bold', color: '#111827' }}>
                     Book Catalog - Welcome, {user?.username || 'User'}
                 </h1>
 
@@ -310,7 +310,7 @@ export const StudentLoans = () => {
 
     return (
             <div>
-                <h1 style={{ margin: '0 0 24px 0', fontSize: '32px', fontWeight: 'bold' }}>My Loans</h1>
+                <h1 style={{ margin: '0 0 24px 0', fontSize: '32px', fontWeight: 'bold', color: '#111827' }}>My Loans</h1>
 
                 {error && <AlertBox type="error" message={error} onClose={() => setError(null)} />}
 
@@ -437,7 +437,7 @@ export const StudentReservations = () => {
 
     return (
         <div>
-            <h1 style={{ margin: '0 0 24px 0', fontSize: '32px', fontWeight: 'bold' }}>My Reservations</h1>
+            <h1 style={{ margin: '0 0 24px 0', fontSize: '32px', fontWeight: 'bold', color: '#111827' }}>My Reservations</h1>
 
             {error && <AlertBox type="error" message={error} onClose={() => setError(null)} />}
             {successMsg && <AlertBox type="success" message={successMsg} onClose={() => setSuccessMsg(null)} />}
@@ -555,7 +555,7 @@ export const StudentFines = () => {
 
     return (
         <div>
-            <h1 style={{ margin: '0 0 24px 0', fontSize: '32px', fontWeight: 'bold' }}>My Fines</h1>
+            <h1 style={{ margin: '0 0 24px 0', fontSize: '32px', fontWeight: 'bold', color: '#111827' }}>My Fines</h1>
 
                 {error && <AlertBox type="error" message={error} onClose={() => setError(null)} />}
 
@@ -569,7 +569,7 @@ export const StudentFines = () => {
                 }}>
                     <p style={{ margin: '0 0 8px 0', fontSize: '14px', color: '#6b7280' }}>Total Outstanding Fines</p>
                     <p style={{ margin: 0, fontSize: '48px', fontWeight: 'bold', color: totalFines > 0 ? '#ef4444' : '#10b981' }}>
-                        ${totalFines.toFixed(2)}
+                        KES {totalFines.toFixed(2)}
                     </p>
                     {totalFines > 0 && (
                         <p style={{ margin: '8px 0 0 0', fontSize: '12px', color: '#6b7280' }}>

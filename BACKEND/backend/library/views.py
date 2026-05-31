@@ -13,11 +13,11 @@ from datetime import timedelta
 import csv
 import io
 
-from .models import Book, BookCopy, Loan, Reservation, Fine, ActivityLog, Notification
+from .models import Book, BookCopy, Loan, Reservation, Fine, ActivityLog, Notification, FineConfiguration
 from .serializers import (
     BookSerializer, BookCopySerializer, LoanSerializer,
     ReservationSerializer, FineSerializer, ActivityLogSerializer,
-    NotificationSerializer, BookBulkImportSerializer
+    NotificationSerializer, BookBulkImportSerializer, FineConfigurationSerializer
 )
 from .permissions import IsLibrarian, IsPatron, IsLibrarianOrReadOnly
 from accounts.models import CustomUser
@@ -293,17 +293,31 @@ class LoanViewSet(viewsets.ReadOnlyModelViewSet):
         # Calculate and create fine if overdue
         if loan.is_overdue():
             days_overdue = loan.days_overdue()
-            fine_amount = days_overdue * 5  # $5 per day
-            Fine.objects.create(
-                loan=loan,
-                amount=fine_amount
-            )
+            config = FineConfiguration.get_config()
+            flat_fee = float(config.flat_fee)
+            daily_rate = float(config.daily_rate)
+            weekly_interest = float(config.weekly_interest_rate) / 100
+
+            if days_overdue <= 7:
+                fine_amount = flat_fee
+            else:
+                # First week at base rate
+                fine_amount = flat_fee
+                remaining_days = days_overdue - 7
+                current_rate = daily_rate
+                while remaining_days > 0:
+                    current_rate = current_rate * (1 + weekly_interest)
+                    days_this_week = min(7, remaining_days)
+                    fine_amount += days_this_week * current_rate
+                    remaining_days -= days_this_week
+
+            fine_amount = round(fine_amount, 2)
+            Fine.objects.create(loan=loan, amount=fine_amount)
             ActivityLog.objects.create(
                 user=request.user,
                 action='FINE_CREATED',
-                description=f"Fine created for {loan.patron.email} - ${fine_amount} ({days_overdue} days overdue)"
+                description=f"Fine created for {loan.patron.email} - KES {fine_amount} ({days_overdue} days overdue)"
             )
-
         # Log activity
         ActivityLog.objects.create(
             user=request.user,
@@ -523,7 +537,34 @@ class ActivityLogViewSet(viewsets.ReadOnlyModelViewSet):
         serializer = self.get_serializer(logs, many=True)
         return Response(serializer.data)
 
+class FineConfigurationViewSet(viewsets.ViewSet):
+    """Viewset for fine configuration (librarians only)"""
+    authentication_classes = [JWTAuthentication]
 
+    def get_permissions(self):
+        return [IsLibrarian()]
+
+    @action(detail=False, methods=['get'], url_path='current')
+    def current(self, request):
+        """Get current fine configuration"""
+        config = FineConfiguration.get_config()
+        serializer = FineConfigurationSerializer(config)
+        return Response(serializer.data)
+
+    @action(detail=False, methods=['patch'], url_path='update')
+    def update_config(self, request):
+        """Update fine configuration"""
+        config = FineConfiguration.get_config()
+        serializer = FineConfigurationSerializer(config, data=request.data, partial=True)
+        if serializer.is_valid():
+            serializer.save(updated_by=request.user)
+            ActivityLog.objects.create(
+                user=request.user,
+                action='FINE_UPDATED',
+                description=f"Fine rates updated: KES {config.daily_rate}/day, {config.weekly_interest_rate}% weekly interest"
+            )
+            return Response(serializer.data)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 class NotificationViewSet(viewsets.ReadOnlyModelViewSet):
     """Viewset for notifications"""
     serializer_class = NotificationSerializer

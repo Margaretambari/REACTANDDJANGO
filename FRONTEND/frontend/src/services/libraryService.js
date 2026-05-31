@@ -81,3 +81,8 @@ export const notificationService = {
     markAsRead: (id) => apiClient.post(`/library/notifications/${id}/mark_as_read/`),
     markAllAsRead: () => apiClient.post('/library/notifications/mark_all_as_read/'),
 };
+
+export const fineConfigService = {
+    getConfig: () => apiClient.get('/library/fine-configurations/current/'),
+    updateConfig: (data) => apiClient.patch('/library/fine-configurations/update/', data),
+};

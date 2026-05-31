@@ -55,7 +55,7 @@ export default function Login() {
                 maxWidth: '400px',
                 width: '100%'
             }}>
-                <h1 style={{ margin: '0 0 8px 0', fontSize: '28px', fontWeight: 'bold', textAlign: 'center' }}>
+                <h1 style={{ margin: '0 0 8px 0', fontSize: '28px', fontWeight: 'bold', textAlign: 'center', color: '#111827' }}>
                     📚 LibraryHub
                 </h1>
                 <p style={{ margin: '0 0 32px 0', fontSize: '14px', color: '#6b7280', textAlign: 'center' }}>

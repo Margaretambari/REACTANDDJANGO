@@ -3,7 +3,7 @@ from rest_framework.routers import DefaultRouter
 from .views import (
     BookViewSet, BookCopyViewSet, LoanViewSet,
     ReservationViewSet, FineViewSet, ActivityLogViewSet,
-    NotificationViewSet
+    NotificationViewSet, FineConfigurationViewSet
 )
 
 app_name = 'library'
@@ -17,7 +17,7 @@ router.register(r'reservations', ReservationViewSet, basename='reservation')
 router.register(r'fines', FineViewSet, basename='fine')
 router.register(r'activity-logs', ActivityLogViewSet, basename='activity-log')
 router.register(r'notifications', NotificationViewSet, basename='notification')
-
+router.register(r'fine-configurations', FineConfigurationViewSet, basename='fine-configuration')
 urlpatterns = [
     path('api/library/', include(router.urls)),
     path('', include(router.urls)),

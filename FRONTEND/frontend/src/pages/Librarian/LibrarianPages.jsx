@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { StatsCard, LoadingSpinner, AlertBox } from '../../components/SharedComponents';
 import { Card } from '../../components/FormComponents';
-import { bookService, loanService, fineService, reservationService, activityLogService } from '../../services/libraryService';
+import { bookService, loanService, fineService, reservationService, activityLogService, fineConfigService } from '../../services/libraryService';
 import { useAuth } from '../../hooks/useAuth.jsx';
 import { Navigate } from 'react-router-dom';
 
@@ -122,7 +122,7 @@ export const LibrarianDashboard = () => {
 
     return (
             <div>
-                <h1 style={{ margin: '0 0 24px 0', fontSize: '32px', fontWeight: 'bold' }}>
+                <h1 style={{ margin: '0 0 24px 0', fontSize: '32px', fontWeight: 'bold', color: '#111827' }}>
                     Dashboard - Welcome, {user?.username || 'Librarian'}
                 </h1>
 
@@ -136,7 +136,7 @@ export const LibrarianDashboard = () => {
                     <StatsCard title="Reservations" value={stats.pendingReservations.toLocaleString()} icon="⏰" />
                     <StatsCard
                         title="Outstanding Fines"
-                        value={`$${stats.outstandingFines.toFixed(2)}`}
+                        value={`KES ${stats.outstandingFines.toFixed(2)}`}
                         icon="💰"
                     />
                 </div>
@@ -238,7 +238,7 @@ export const LibrarianInventory = () => {
     return (
      <div>  
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
-        <h1 style={{ margin: 0, fontSize: '32px', fontWeight: 'bold' }}>Inventory Management</h1>
+        <h1 style={{ margin: 0, fontSize: '32px', fontWeight: 'bold', color: '#111827' }}>Inventory Management</h1>
         <button
             onClick={() => setIsFormOpen(o => !o)}
             style={{
@@ -484,7 +484,7 @@ export const LibrarianLoans = () => {
 
     return (
             <div>
-                <h1 style={{ margin: '0 0 24px 0', fontSize: '32px', fontWeight: 'bold' }}>Loan Management</h1>
+                <h1 style={{ margin: '0 0 24px 0', fontSize: '32px', fontWeight: 'bold', color: '#111827' }}>Loan Management</h1>
 
                 {error && <AlertBox type="error" message={error} onClose={() => setError(null)} />}
 
@@ -605,14 +605,14 @@ export const LibrarianFines = () => {
 
     return (
             <div>
-                <h1 style={{ margin: '0 0 24px 0', fontSize: '32px', fontWeight: 'bold' }}>Fine Management</h1>
+                <h1 style={{ margin: '0 0 24px 0', fontSize: '32px', fontWeight: 'bold', color: '#111827' }}>Fine Management</h1>
 
                 {error && <AlertBox type="error" message={error} onClose={() => setError(null)} />}
 
                 <div style={{ backgroundColor: 'white', padding: '20px', borderRadius: '8px', marginBottom: '24px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
                     <p style={{ margin: '0 0 8px 0', fontSize: '14px', color: '#6b7280' }}>Total Outstanding Fines</p>
                     <p style={{ margin: 0, fontSize: '36px', fontWeight: 'bold', color: '#ef4444' }}>
-                        ${totalOutstanding.toFixed(2)}
+                        KES{totalOutstanding.toFixed(2)}
                     </p>
                 </div>
 
@@ -639,7 +639,7 @@ export const LibrarianFines = () => {
                                             {fine.book_title || fine.book?.title || 'N/A'}
                                         </td>
                                         <td style={{ padding: '12px', fontSize: '14px', fontWeight: '600' }}>
-                                            ${parseFloat(fine.amount || 0).toFixed(2)}
+                                            KES{parseFloat(fine.amount || 0).toFixed(2)}
                                         </td>
                                         <td style={{ padding: '12px', fontSize: '14px' }}>
                                             <span
@@ -731,7 +731,7 @@ export const LibrarianReservations = () => {
 
     return (
         <div>
-            <h1 style={{ margin: '0 0 8px 0', fontSize: '32px', fontWeight: 'bold' }}>Reservations</h1>
+            <h1 style={{ margin: '0 0 8px 0', fontSize: '32px', fontWeight: 'bold', color: '#111827' }}>Reservations</h1>
             <p style={{ margin: '0 0 24px 0', color: '#6b7280', fontSize: '14px' }}>
                 {reservations.length} total reservation{reservations.length !== 1 ? 's' : ''}
             </p>
@@ -931,7 +931,7 @@ const [successMsg, setSuccessMsg] = useState(null);
 
     return (
         <div>
-            <h1 style={{ margin: '0 0 8px 0', fontSize: '32px', fontWeight: 'bold' }}>Patrons</h1>
+            <h1 style={{ margin: '0 0 8px 0', fontSize: '32px', fontWeight: 'bold', color: '#111827' }}>Patrons</h1>
             <p style={{ margin: '0 0 24px 0', color: '#6b7280', fontSize: '14px' }}>
                 {patrons.length} patron{patrons.length !== 1 ? 's' : ''} with loan history
             </p>
@@ -1133,7 +1133,7 @@ export const LibrarianLogs = () => {
 
     return (
         <div>
-            <h1 style={{ margin: '0 0 8px 0', fontSize: '32px', fontWeight: 'bold' }}>Activity Logs</h1>
+            <h1 style={{ margin: '0 0 8px 0', fontSize: '32px', fontWeight: 'bold', color: '#111827' }}>Activity Logs</h1>
             <p style={{ margin: '0 0 24px 0', color: '#6b7280', fontSize: '14px' }}>
                 Full audit trail of all library activity
             </p>
@@ -1260,6 +1260,174 @@ export const LibrarianLogs = () => {
                 <div style={{ textAlign: 'center', padding: '60px', color: '#6b7280' }}>
                     <div style={{ fontSize: '48px', marginBottom: '12px' }}>📋</div>
                     <p style={{ margin: 0 }}>{searchTerm ? 'No logs match your search' : 'No activity logged yet'}</p>
+                </div>
+            )}
+        </div>
+    );
+};
+
+export const LibrarianFineSettings = () => {
+    const { user, isAuthenticated } = useAuth();
+    const [config, setConfig] = useState({ flat_fee: '', daily_rate: '', weekly_interest_rate: '' });
+    const [loading, setLoading] = useState(true);
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState(null);
+    const [success, setSuccess] = useState(null);
+
+    useEffect(() => {
+        const load = async () => {
+            try {
+                const res = await fineConfigService.getConfig();
+                setConfig({
+                    flat_fee: res.data.flat_fee,
+                    daily_rate: res.data.daily_rate,
+                    weekly_interest_rate: res.data.weekly_interest_rate,
+                });
+            } catch {
+                setError('Failed to load fine configuration.');
+            } finally {
+                setLoading(false);
+            }
+        };
+        load();
+    }, []);
+
+    if (!isAuthenticated || user?.role?.toUpperCase() !== 'LIBRARIAN') {
+        return <Navigate to="/" replace />;
+    }
+
+    const handleSave = async (e) => {
+        e.preventDefault();
+        setSaving(true);
+        setError(null);
+        try {
+            await fineConfigService.updateConfig(config);
+            setSuccess('Fine rates updated successfully.');
+            setTimeout(() => setSuccess(null), 3000);
+        } catch (err) {
+            setError(err.response?.data ? JSON.stringify(err.response.data) : err.message);
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    return (
+        <div>
+            <h1 style={{ margin: '0 0 8px 0', fontSize: '32px', fontWeight: 'bold', color: '#111827' }}>Fine Rate Settings</h1>
+            <p style={{ margin: '0 0 24px 0', color: '#6b7280', fontSize: '14px' }}>
+                Configure how fines are calculated for overdue books
+            </p>
+
+            {error && <AlertBox type="error" message={error} onClose={() => setError(null)} />}
+            {success && <AlertBox type="success" message={success} onClose={() => setSuccess(null)} />}
+
+            {loading ? <LoadingSpinner /> : (
+                <div style={{ backgroundColor: 'white', border: '1px solid #e5e7eb', borderRadius: '12px', padding: '24px', maxWidth: '560px' }}>
+                    <form onSubmit={handleSave}>
+                        <div style={{ display: 'grid', gap: '20px' }}>
+                            <div>
+                                <label style={{ display: 'block', fontSize: '14px', fontWeight: '600', marginBottom: '6px', color: '#374151' }}>
+                                   Flat fee (KES)
+                                </label>
+                                <p style={{ margin: '0 0 8px 0', fontSize: '12px', color: '#6b7280' }}>
+                                    One-time fee charged immediately when a book becomes overdue
+                                </p>
+                                <input
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    required
+                                    value={config.flat_fee}
+                                    onChange={e => setConfig(c => ({ ...c, flat_fee: e.target.value }))}
+                                    style={{
+                                        width: '100%', padding: '10px 12px', border: '1px solid #d1d5db',
+                                        borderRadius: '6px', fontSize: '15px', boxSizing: 'border-box',
+                                        backgroundColor: 'white', color: '#111827',
+                                    }}
+                                />
+                            </div>
+                            <div>
+                                <label style={{ display: 'block', fontSize: '14px', fontWeight: '600', marginBottom: '6px', color: '#374151' }}>
+                                    Daily rate (KES)
+                                </label>
+                                <p style={{ margin: '0 0 8px 0', fontSize: '12px', color: '#6b7280' }}>
+                                    Amount charged per day for the first 7 days overdue
+                                </p>
+                                <input
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    required
+                                    value={config.daily_rate}
+                                    onChange={e => setConfig(c => ({ ...c, daily_rate: e.target.value }))}
+                                    style={{
+                                        width: '100%', padding: '10px 12px', border: '1px solid #d1d5db',
+                                        borderRadius: '6px', fontSize: '15px', boxSizing: 'border-box',
+                                        backgroundColor: 'white', color: '#111827',
+                                    }}
+                                />
+                            </div>
+
+                            <div>
+                                <label style={{ display: 'block', fontSize: '14px', fontWeight: '600', marginBottom: '6px', color: '#374151' }}>
+                                    Weekly interest rate (%)
+                                </label>
+                                <p style={{ margin: '0 0 8px 0', fontSize: '12px', color: '#6b7280' }}>
+                                    Percentage increase applied to the daily rate every 7 days after the first week
+                                </p>
+                                <input
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    required
+                                    value={config.weekly_interest_rate}
+                                    onChange={e => setConfig(c => ({ ...c, weekly_interest_rate: e.target.value }))}
+                                    style={{
+                                        width: '100%', padding: '10px 12px', border: '1px solid #d1d5db',
+                                        borderRadius: '6px', fontSize: '15px', boxSizing: 'border-box',
+                                        backgroundColor: 'white', color: '#111827',
+                                    }}
+                                />
+                            </div>
+
+                            {/* Preview box */}
+                            <div style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '16px' }}>
+                                <p style={{ margin: '0 0 8px 0', fontSize: '13px', fontWeight: '600', color: '#374151' }}>Example calculation</p>
+                                {(() => {
+                                    const flat = parseFloat(config.flat_fee) || 0;
+                                    const rate = parseFloat(config.daily_rate) || 0;
+                                    const interest = parseFloat(config.weekly_interest_rate) || 0;
+                                    const week2Rate = rate * (1 + interest / 100);
+                                    const at7days = flat;
+                                    const at14days = flat + (rate * 7);
+                                    const at21days = flat + (rate * 7) + (week2Rate * 7);
+                                    return (
+                                        <div style={{ fontSize: '13px', color: '#6b7280', display: 'grid', gap: '4px' }}>
+                                            <span>1-7 days overdue: <strong style={{ color: '#111827' }}>KES {flat.toFixed(2)}</strong>(flat fee only)</span>
+                                            <span>14 days overdue: <strong style={{ color: '#111827' }}>KES {at14days.toFixed(2)}</strong> (flat + week 1 daily)</span>
+                                            <span>21 days overdue: <strong style={{ color: '#111827' }}>KES {at21days.toFixed(2)}</strong> (week 2 rate: KES {week2Rate.toFixed(2)}/day)</span>
+                                        </div>
+                                    );
+                                })()}
+                            </div>
+
+                        </div>
+
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '24px' }}>
+                            <button
+                                type="submit"
+                                disabled={saving}
+                                style={{
+                                    padding: '10px 24px', backgroundColor: saving ? '#9ca3af' : '#3b82f6',
+                                    color: 'white', border: 'none', borderRadius: '6px',
+                                    fontWeight: '600', fontSize: '14px',
+                                    cursor: saving ? 'not-allowed' : 'pointer',
+                                }}
+                            >
+                                {saving ? 'Saving...' : 'Save rates'}
+                            </button>
+                        </div>
+                    </form>
                 </div>
             )}
         </div>

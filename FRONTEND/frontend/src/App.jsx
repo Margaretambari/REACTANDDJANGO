@@ -12,7 +12,7 @@ import Register from './pages/Register_new';
 import { StudentCatalog, StudentLoans, StudentReservations, StudentFines } from './pages/Student/StudentPages';
 
 // Librarian Pages
-import { LibrarianDashboard, LibrarianInventory, LibrarianLoans, LibrarianFines, LibrarianReservations, LibrarianPatrons, LibrarianLogs } from './pages/Librarian/LibrarianPages';
+import { LibrarianDashboard, LibrarianInventory, LibrarianLoans, LibrarianFines, LibrarianReservations, LibrarianPatrons, LibrarianLogs, LibrarianFineSettings } from './pages/Librarian/LibrarianPages';
 import { AppLayout } from "./components/Layout";
 
 function App() {
@@ -106,6 +106,13 @@ function App() {
           element={
             <RoleProtectedRoute allowedRoles={['LIBRARIAN']}>
               <LibrarianLogs />
+            </RoleProtectedRoute>
+          }
+        />
+        <Route path="/librarian/fine-settings"
+          element={
+            <RoleProtectedRoute allowedRoles={['LIBRARIAN']}>
+              <LibrarianFineSettings />
             </RoleProtectedRoute>
           }
         />

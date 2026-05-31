@@ -214,7 +214,37 @@ class ActivityLog(models.Model):
     def __str__(self):
         return f"{self.action} - {self.user.email if self.user else 'System'}"
 
+class FineConfiguration(models.Model):
+    """Librarian-configurable fine rates"""
+    flat_fee = models.DecimalField(max_digits=10, decimal_places=2, default=200.00)
+    
+    daily_rate = models.DecimalField(
+        max_digits=8, decimal_places=2, default=200.00,
+        validators=[MinValueValidator(0)],
+        help_text="KES charged per day overdue (first week)"
+    )
+    weekly_interest_rate = models.DecimalField(
+        max_digits=5, decimal_places=2, default=10.00,
+        validators=[MinValueValidator(0)],
+        help_text="Percentage increase applied every 7 days after the first week"
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(
+        CustomUser, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name='fine_configs'
+    )
 
+    class Meta:
+        verbose_name = 'Fine Configuration'
+
+    def __str__(self):
+        return f"Fine Config: KES {self.daily_rate}/day, {self.weekly_interest_rate}% weekly increase"
+
+    @classmethod
+    def get_config(cls):
+        """Always returns the single config row, creating it if needed"""
+        config, _ = cls.objects.get_or_create(pk=1)
+        return config
 class Notification(models.Model):
     """Notification system (for future implementation)"""
     TYPE_CHOICES = [
