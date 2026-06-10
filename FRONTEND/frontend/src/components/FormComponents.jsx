@@ -32,7 +32,7 @@ export const Modal = ({ isOpen, title, onClose, children, footer = null }) => {
                 onClick={(e) => e.stopPropagation()}
             >
                 <div style={{ padding: '20px', borderBottom: '1px solid #e5e7eb', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <h2 style={{ margin: 0, fontSize: '20px', fontWeight: '600' }}>{title}</h2>
+                    <h2 style={{ margin: 0, fontSize: '20px', fontWeight: '600', color: '#111827' }}>{title}</h2>
                     <button
                         onClick={onClose}
                         style={{

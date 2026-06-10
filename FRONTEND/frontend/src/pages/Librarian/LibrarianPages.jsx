@@ -1,9 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
 import { StatsCard, LoadingSpinner, AlertBox } from '../../components/SharedComponents';
 import { Card } from '../../components/FormComponents';
-import { bookService, loanService, fineService, reservationService, activityLogService, fineConfigService } from '../../services/libraryService';
+import { bookService, bookCopyService, loanService, fineService, reservationService, activityLogService, fineConfigService } from '../../services/libraryService';
 import { useAuth } from '../../hooks/useAuth.jsx';
 import { Navigate } from 'react-router-dom';
+import {BookOpen, BookCheck, BookMarked, AlertTriangle,
+    Clock, Banknote, Users, ClipboardList
+} from 'lucide-react';
 
 export const LibrarianDashboard = () => {
     const { user, isAuthenticated } = useAuth();
@@ -129,15 +132,15 @@ export const LibrarianDashboard = () => {
                 {error && <AlertBox type="error" message={error} onClose={() => setError(null)} />}
 
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '20px', marginBottom: '40px' }}>
-                    <StatsCard title="Total Books" value={stats.totalBooks.toLocaleString()} icon="📚" />
-                    <StatsCard title="Available" value={stats.availableBooks.toLocaleString()} icon="✅" />
-                    <StatsCard title="Active Loans" value={stats.activeLoans.toLocaleString()} icon="📤" />
-                    <StatsCard title="Overdue" value={stats.overdueLoans.toLocaleString()} icon="⚠️" />
-                    <StatsCard title="Reservations" value={stats.pendingReservations.toLocaleString()} icon="⏰" />
+                    <StatsCard title="Total Books" value={stats.totalBooks.toLocaleString()} icon={<BookOpen size={28} color="#3b82f6" />} />
+                    <StatsCard title="Available" value={stats.availableBooks.toLocaleString()} icon={<BookCheck size={28} color="#10b981" />} />
+                    <StatsCard title="Active Loans" value={stats.activeLoans.toLocaleString()} icon={<BookMarked size={28} color="#6366f1" />} />
+                    <StatsCard title="Overdue" value={stats.overdueLoans.toLocaleString()} icon={<AlertTriangle size={28} color="#ef4444" />} />
+                    <StatsCard title="Reservations" value={stats.pendingReservations.toLocaleString()} icon={<Clock size={28} color="#f59e0b" />} />
                     <StatsCard
                         title="Outstanding Fines"
                         value={`KES ${stats.outstandingFines.toFixed(2)}`}
-                        icon="💰"
+                        icon={<Banknote size={28} color="#ef4444" />}
                     />
                 </div>
 
@@ -182,6 +185,8 @@ export const LibrarianInventory = () => {
     });
     const [formError, setFormError] = useState(null);
     const [formSuccess, setFormSuccess] = useState(null);
+    const [addingCopyForIsbn, setAddingCopyForIsbn] = useState(null);
+    const [copySuccess, setCopySuccess] = useState(null);
     const [currentPage, setCurrentPage] = useState(1);
     const [totalPages, setTotalPages] = useState(1);
 
@@ -234,6 +239,27 @@ export const LibrarianInventory = () => {
             setFormError(err.response?.data ? JSON.stringify(err.response.data) : err.message);
         }
 };
+    const handleAddCopy = async (isbn) => {
+    setAddingCopyForIsbn(isbn);
+    try {
+        const book = books.find(b => b.isbn === isbn);
+        const nextCopyNumber = (book?.total_copies || 0) + 1;
+
+        await bookCopyService.createCopy({ 
+            book_isbn: isbn, status: 'AVAILABLE',
+            copy_number: nextCopyNumber,
+            acquisition_date: new Date().toISOString().split('T')[0],
+            shelf_location: 'Main Library - Shelf A1',
+        });
+        setCopySuccess(`Copy #${nextCopyNumber} added successfully.`);
+        loadBooks();
+        setTimeout(() => setCopySuccess(null), 3000);
+    } catch (err) {
+        setError(err.response?.data ? JSON.stringify(err.response.data) : err.message);
+    } finally {
+        setAddingCopyForIsbn(null);
+    }
+};
 
     return (
      <div>  
@@ -252,6 +278,7 @@ export const LibrarianInventory = () => {
     </div>
 
     {formSuccess && <AlertBox type="success" message={formSuccess} />}
+    {copySuccess && <AlertBox type="success" message={copySuccess} />}
 
     {isFormOpen && (
      <div style={{
@@ -368,6 +395,7 @@ export const LibrarianInventory = () => {
                                         <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600' }}>Author</th>
                                         <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600' }}>Total Copies</th>
                                         <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600' }}>Available</th>
+                                        <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600' }}>Add Copy</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -379,6 +407,24 @@ export const LibrarianInventory = () => {
                                             <td style={{ padding: '12px', fontSize: '14px' }}>{book.total_copies || 0}</td>
                                             <td style={{ padding: '12px', fontSize: '14px', color: (book.available_copies || 0) > 0 ? '#10b981' : '#ef4444' }}>
                                                 {book.available_copies || 0}
+                                            </td>
+                                            <td style={{ padding: '12px' }}>
+                                                <button
+                                                    onClick={() => handleAddCopy(book.isbn)}
+                                                    disabled={addingCopyForIsbn === book.isbn}
+                                                    style={{
+                                                        backgroundColor: addingCopyForIsbn === book.isbn ? '#9ca3af' : '#10b981',
+                                                        color: 'white',
+                                                        border: 'none',
+                                                        padding: '6px 12px',
+                                                        borderRadius: '4px',
+                                                        cursor: addingCopyForIsbn === book.isbn ? 'not-allowed' : 'pointer',
+                                                        fontSize: '13px',
+                                                        fontWeight: '600',
+                                                    }}
+                                                >
+                                                    {addingCopyForIsbn === book.isbn ? 'Adding...' : '+ Copy'}
+                                                </button>
                                             </td>
                                         </tr>
                                     ))}
@@ -859,7 +905,7 @@ export const LibrarianReservations = () => {
                 </div>
             ) : (
                 <div style={{ textAlign: 'center', padding: '60px', color: '#6b7280' }}>
-                    <div style={{ fontSize: '48px', marginBottom: '12px' }}>⏰</div>
+                    <Clock size={48} color="#d1d5db" style={{ marginBottom: '12px' }} />
                     <p style={{ margin: 0 }}>No {filter !== 'all' ? filter.toLowerCase() : ''} reservations found</p>
                 </div>
             )}
@@ -931,9 +977,9 @@ const [successMsg, setSuccessMsg] = useState(null);
 
     return (
         <div>
-            <h1 style={{ margin: '0 0 8px 0', fontSize: '32px', fontWeight: 'bold', color: '#111827' }}>Patrons</h1>
+            <h1 style={{ margin: '0 0 8px 0', fontSize: '32px', fontWeight: 'bold', color: '#111827' }}>Users</h1>
             <p style={{ margin: '0 0 24px 0', color: '#6b7280', fontSize: '14px' }}>
-                {patrons.length} patron{patrons.length !== 1 ? 's' : ''} with loan history
+                {patrons.length} user{patrons.length !== 1 ? 's' : ''} with loan history
             </p>
 
             {error && <AlertBox type="error" message={error} onClose={() => setError(null)} />}
@@ -942,9 +988,9 @@ const [successMsg, setSuccessMsg] = useState(null);
             {/* Summary Stats */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '16px', marginBottom: '24px' }}>
                 {[
-                    { label: 'Total Patrons', value: patrons.length, icon: '👥', color: '#3b82f6' },
-                    { label: 'Active Loans', value: loans.filter(l => l.status === 'ACTIVE').length, icon: '📤', color: '#10b981' },
-                    { label: 'Overdue', value: loans.filter(l => l.is_overdue).length, icon: '⚠️', color: '#ef4444' },
+                    { label: 'Total Users', value: patrons.length, icon: <Users size={28} color="#3b82f6" />, color: '#3b82f6' },
+                    { label: 'Active Loans', value: loans.filter(l => l.status === 'ACTIVE').length, icon: <BookMarked size={28} color="#10b981" />, color: '#10b981' },
+                    { label: 'Overdue', value: loans.filter(l => l.is_overdue).length, icon: <AlertTriangle size={28} color="#ef4444" />, color: '#ef4444' },
                 ].map((stat) => (
                     <div key={stat.label} style={{
                         backgroundColor: 'white',
@@ -967,7 +1013,7 @@ const [successMsg, setSuccessMsg] = useState(null);
             {/* Search */}
             <input
                 type="text"
-                placeholder="Search by patron email..."
+                placeholder="Search by user email..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 style={{
@@ -1073,8 +1119,8 @@ const [successMsg, setSuccessMsg] = useState(null);
                 </div>
             ) : (
                 <div style={{ textAlign: 'center', padding: '60px', color: '#6b7280' }}>
-                    <div style={{ fontSize: '48px', marginBottom: '12px' }}>👥</div>
-                    <p style={{ margin: 0 }}>{searchTerm ? 'No patrons match your search' : 'No patron activity yet'}</p>
+                    <Users size={48} color="#d1d5db" style={{ marginBottom: '12px' }} />
+                    <p style={{ margin: 0 }}>{searchTerm ? 'No users match your search' : 'No user activity yet'}</p>
                 </div>
             )}
         </div>
@@ -1123,12 +1169,12 @@ export const LibrarianLogs = () => {
     const actionColor = (action) => {
         if (!action) return { bg: '#f3f4f6', color: '#374151', icon: '📋' };
         const a = action.toUpperCase();
-        if (a.includes('CHECKOUT')) return { bg: '#dbeafe', color: '#1e40af', icon: '📤' };
-        if (a.includes('RETURN')) return { bg: '#dcfce7', color: '#166534', icon: '📥' };
-        if (a.includes('FINE')) return { bg: '#fee2e2', color: '#991b1b', icon: '💰' };
-        if (a.includes('RESERVATION')) return { bg: '#fef3c7', color: '#92400e', icon: '⏰' };
-        if (a.includes('BOOK')) return { bg: '#f3e8ff', color: '#6b21a8', icon: '📚' };
-        return { bg: '#f3f4f6', color: '#374151', icon: '📋' };
+        if (a.includes('CHECKOUT')) return { bg: '#dbeafe', color: '#1e40af', icon: <BookMarked size={16} color="#1e40af" /> };
+        if (a.includes('RETURN')) return { bg: '#dcfce7', color: '#166534', icon:<BookCheck size={16} color="#166534" /> };
+        if (a.includes('FINE')) return { bg: '#fee2e2', color: '#991b1b', icon: <Banknote size={16} color="#991b1b" /> };
+        if (a.includes('RESERVATION')) return { bg: '#fef3c7', color: '#92400e', icon: <Clock size={16} color="#92400e" /> };
+        if (a.includes('BOOK')) return { bg: '#f3e8ff', color: '#6b21a8', icon: <BookOpen size={16} color="#6b21a8" /> };
+        return { bg: '#f3f4f6', color: '#374151', icon: <ClipboardList size={16} color="#374151" /> };
     };
 
     return (
@@ -1258,7 +1304,7 @@ export const LibrarianLogs = () => {
                 </>
             ) : (
                 <div style={{ textAlign: 'center', padding: '60px', color: '#6b7280' }}>
-                    <div style={{ fontSize: '48px', marginBottom: '12px' }}>📋</div>
+                    <ClipboardList size={48} color="#d1d5db" style={{ marginBottom: '12px' }} />
                     <p style={{ margin: 0 }}>{searchTerm ? 'No logs match your search' : 'No activity logged yet'}</p>
                 </div>
             )}
@@ -1398,7 +1444,6 @@ export const LibrarianFineSettings = () => {
                                     const rate = parseFloat(config.daily_rate) || 0;
                                     const interest = parseFloat(config.weekly_interest_rate) || 0;
                                     const week2Rate = rate * (1 + interest / 100);
-                                    const at7days = flat;
                                     const at14days = flat + (rate * 7);
                                     const at21days = flat + (rate * 7) + (week2Rate * 7);
                                     return (

@@ -2,7 +2,7 @@ import apiClient from './apiClient';
 
 export const authService = {
     register: (userData) => apiClient.post('/auth/register/', userData),
-    login: (email, password) => apiClient.post('/auth/login/', { email, password }),
+    login: (reg_number, password) => apiClient.post('/auth/login/', { reg_number, password }),
     logout: (refreshToken) => apiClient.post('/auth/logout/', { refresh: refreshToken }),
     getUserInfo: () => apiClient.get('/auth/user/'),
     refreshToken: (refreshToken) => apiClient.post('/auth/token/refresh/', { refresh: refreshToken }),

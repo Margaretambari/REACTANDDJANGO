@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, createContext, useContext } from 'react';
 import { authService } from '../services/libraryService';
 import { setAuthTokens, clearAuthTokens, isAuthenticated as checkIsAuthenticated, getApiErrorMessage } from '../utils/helpers';
+
 const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
@@ -8,17 +9,11 @@ export const AuthProvider = ({ children }) => {
     const [loading, setLoading] = useState(true); // Start with loading true
     const [error, setError] = useState(null);
 
-    
     const hasValidTokens = checkIsAuthenticated();
-    
-    
     const isAuthenticated = !!user && hasValidTokens;
 
     const getCurrentUser = useCallback(async () => {
-        if (!checkIsAuthenticated()) {
-            return null;
-        }
-
+        if (!checkIsAuthenticated()) return null;
         try {
             const response = await authService.getUserInfo();
             const userData = response.data;
@@ -36,26 +31,24 @@ export const AuthProvider = ({ children }) => {
     }, []); 
 
     useEffect(() => {
-    const loadUser = async () => {
-        if (checkIsAuthenticated()) {
-            await getCurrentUser();
-        }
-        setLoading(false);
-      };
-      loadUser();
+        const loadUser = async () => {
+            if (checkIsAuthenticated()) {
+                await getCurrentUser();
+            }
+            setLoading(false);
+        };
+        loadUser();
     }, []);
     
 
-    const login = useCallback(async (email, password) => {
+    const login = useCallback(async (reg_number, password) => {
         setLoading(true);
         setError(null);
         try {
-            const response = await authService.login(email, password);
+            const response = await authService.login(reg_number, password);
             const { user: userData, token } = response.data;
             setAuthTokens(token.access, token.refresh);
             setUser(userData);
-            
-            
             localStorage.setItem('userRole', userData.role);
             return userData;
         } catch (err) {
@@ -84,21 +77,32 @@ export const AuthProvider = ({ children }) => {
         }
     }, []);
 
-    const register = useCallback(async (email, username, password1, password2, role = 'STUDENT') => {
+    const register = useCallback(async ({       
+        first_name,
+        last_name,
+        email,
+        username,
+        password1,
+        password2,
+        role = 'STUDENT',
+        reg_number = '',
+    }) => {
         setLoading(true);
         setError(null);
         try {
             const response = await authService.register({
+                first_name,
+                last_name,
                 email,
                 username,
                 password1,
                 password2,
                 role,
+                reg_number,
             });
             const { user: userData, token } = response.data;
             setAuthTokens(token.access, token.refresh);
             setUser(userData);
-            
             localStorage.setItem('userRole', userData.role);
             return userData;
         } catch (err) {
@@ -112,16 +116,6 @@ export const AuthProvider = ({ children }) => {
         }
     }, []);
 
-    
-    console.log('useAuth State:', { 
-        hasUser: !!user, 
-        isAuthenticated, 
-        loading, 
-        userRole: user?.role,
-        storedRole: localStorage.getItem('userRole'),
-        hasValidTokens
-    });
-
     return (
         <AuthContext.Provider value={{ user, isAuthenticated, loading, error, login, logout, register, getCurrentUser }}>
             {children}
@@ -133,6 +127,7 @@ export const useApi = () => {
     const [data, setData] = useState(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
+
     const request = useCallback(async (fn) => {
         setLoading(true);
         setError(null);

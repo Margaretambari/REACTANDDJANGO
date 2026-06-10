@@ -1,6 +1,11 @@
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth.jsx';
 import {Outlet} from 'react-router-dom';
+import {
+    LayoutDashboard, Package, Users, ClipboardList,
+    Clock, Banknote, Settings, ScrollText,
+    BookOpen, BookMarked, LogOut
+} from 'lucide-react';
 
 export const Navbar = ({ user }) => {
     const navigate = useNavigate();
@@ -36,7 +41,8 @@ export const Navbar = ({ user }) => {
                     gap: '8px',
                 }}
             >
-                📚 LibraryHub
+                <BookOpen size={28} color="#3b82f6" />
+                 LibraryHub
             </Link>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '24px' }}>
@@ -59,8 +65,12 @@ export const Navbar = ({ user }) => {
                                 cursor: 'pointer',
                                 fontSize: '14px',
                                 fontWeight: '500',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '6px',
                             }}
                         >
+                            <LogOut size={16} />
                             Logout
                         </button>
                     </>
@@ -73,26 +83,26 @@ export const Navbar = ({ user }) => {
 export const Sidebar = ({ role, activeLink }) => {
     const menuItems = {
         LIBRARIAN: [
-            { label: 'Dashboard', path: '/librarian/dashboard', icon: '📊' },
-            { label: 'Inventory', path: '/librarian/inventory', icon: '📦' },
-            { label: 'Patrons', path: '/librarian/patrons', icon: '👥' },
-            { label: 'Loans', path: '/librarian/loans', icon: '📤' },
-            { label: 'Reservations', path: '/librarian/reservations', icon: '⏰' },
-            { label: 'Fines', path: '/librarian/fines', icon: '💰' },
-            { label: 'Fine Settings', path: '/librarian/fine-settings', icon: '⚙️' },
-            { label: 'Activity Logs', path: '/librarian/logs', icon: '📋' },
+            { label: 'Dashboard', path: '/librarian/dashboard', icon:<LayoutDashboard size={18} /> },
+            { label: 'Inventory', path: '/librarian/inventory', icon:<Package size={18} />  },
+            { label: 'Users', path: '/librarian/patrons', icon: <Users size={18} /> },
+            { label: 'Loans', path: '/librarian/loans', icon:<ClipboardList size={18} /> },
+            { label: 'Reservations', path: '/librarian/reservations', icon:<Clock size={18} /> },
+            { label: 'Fines', path: '/librarian/fines', icon: <Banknote size={18} />},
+            { label: 'Fine Settings', path: '/librarian/fine-settings', icon: <Settings size={18} /> },
+            { label: 'Activity Logs', path: '/librarian/logs', icon:<ScrollText size={18} /> },
         ],
         TEACHER: [
-            { label: 'Catalog', path: '/student/catalog', icon: '📚' },
-            { label: 'My Loans', path: '/student/loans', icon: '📖' },
-            { label: 'Reservations', path: '/student/reservations', icon: '⏰' },
-            { label: 'Fines', path: '/student/fines', icon: '💰' },
+            { label: 'Catalog', path: '/student/catalog', icon: <BookOpen size={18} /> },
+            { label: 'My Loans', path: '/student/loans', icon:<BookMarked size={18} /> },
+            { label: 'Reservations', path: '/student/reservations', icon: <Clock size={18} /> },
+            { label: 'Fines', path: '/student/fines', icon: <Banknote size={18} /> },
         ],
         STUDENT: [
-            { label: 'Catalog', path: '/student/catalog', icon: '📚' },
-            { label: 'My Loans', path: '/student/loans', icon: '📖' },
-            { label: 'Reservations', path: '/student/reservations', icon: '⏰' },
-            { label: 'Fines', path: '/student/fines', icon: '💰' },
+            { label: 'Catalog', path: '/student/catalog', icon: <BookOpen size={18} /> },
+            { label: 'My Loans', path: '/student/loans', icon:<BookMarked size={18} /> },
+            { label: 'Reservations', path: '/student/reservations', icon: <Clock size={18} /> },
+            { label: 'Fines', path: '/student/fines', icon: <Banknote size={18} /> },
         ],
     };
 
@@ -113,9 +123,9 @@ export const Sidebar = ({ role, activeLink }) => {
                     <Link
                         key={item.path}
                         to={item.path}
-                        style={{
+                        style={{                                                                              
                             display: 'flex',
-                            alignItems: 'center',
+                            alignItems: 'center                                                                                                                                                                                                                                                                                                                                                                                                                               ',
                             gap: '12px',
                             padding: '12px 20px',
                             color: activeLink === item.path ? '#3b82f6' : '#374151',

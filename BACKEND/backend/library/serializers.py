@@ -42,6 +42,9 @@ class BookCopySerializer(serializers.ModelSerializer):
         isbn = validated_data.pop('book_isbn', None)
         if isbn:
             validated_data['book'] = Book.objects.get(isbn=isbn)
+        book = validated_data['book']
+        last = BookCopy.objects.filter(book=book).order_by('-copy_number').first()
+        validated_data['copy_number'] = (last.copy_number + 1) if last else 1
         return super().create(validated_data)
 
 

@@ -9,7 +9,7 @@ from django.utils import timezone
 from django.db.models import Q, F, Count
 from django.shortcuts import get_object_or_404
 from django.core.files.storage import default_storage
-from datetime import timedelta
+from datetime import timedelta, date
 import csv
 import io
 
@@ -235,8 +235,8 @@ class LoanViewSet(viewsets.ReadOnlyModelViewSet):
             )
 
         # Create loan
-        loan_duration = 14 if request.user.profile.role == 'STUDENT' else 21
-        due_date = timezone.now().date() + timedelta(days=loan_duration)
+        loan_period = request.user.profile.get_loan_period()
+        due_date = date.today() + timedelta(days=loan_period)
 
         loan = Loan.objects.create(
             patron=request.user,

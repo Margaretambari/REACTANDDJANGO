@@ -10,7 +10,9 @@ import { Modal } from '../../components/FormComponents';
 import { bookService, loanService, fineService, reservationService } from '../../services/libraryService';
 import { formatDate } from '../../utils/helpers';
 import { useAuth } from '../../hooks/useAuth.jsx';
-import { Navigate } from 'react-router-dom';
+import { Navigate } from 'react-router-dom';import {
+    BookOpen, BookMarked, Clock, PartyPopper
+} from 'lucide-react';
 
 export const StudentCatalog = () => {
     const { user, isAuthenticated } = useAuth();
@@ -160,15 +162,12 @@ export const StudentCatalog = () => {
                             <BookCard
                                 key={book.id || book.isbn}
                                 book={book}
-                                onSelect={() => {
-                                    setSelectedBook(book);
-                                    setShowModal(true);
-                                }}
-                                showAction={true}
-                                actionLabel="View Details"
-                                onAction={(book) => {
-                                    setSelectedBook(book);
-                                    setShowModal(true);
+                                onSelect={(book, action) => {
+                                    if (action === 'checkout') {
+                                        handleCheckout(book);
+                                    } else if (action === 'reserve') {
+                                        handleReserve(book);
+                                    }
                                 }}
                             />
                         ))
@@ -228,7 +227,7 @@ export const StudentCatalog = () => {
                                 justifyContent: 'center', 
                                 fontSize: '60px' 
                             }}>
-                                📚
+                                <BookOpen size={72} color="#9ca3af" />
                             </div>
                             <div style={{ display: 'grid', gap: '12px' }}>
                                 <p style={{ margin: 0 }}>
@@ -348,7 +347,7 @@ export const StudentLoans = () => {
                                             fontWeight: '600',
                                         }}
                                     >
-                                        {loan.is_overdue ? '⚠️ OVERDUE' : '✓ ACTIVE'}
+                                        {loan.is_overdue ? 'OVERDUE' : '✓ ACTIVE'}
                                     </span>
                                 </div>
                                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '16px', fontSize: '14px' }}>
@@ -371,7 +370,7 @@ export const StudentLoans = () => {
                     </div>
                 ) : (
                     <div style={{ textAlign: 'center', padding: '60px', color: '#6b7280', backgroundColor: 'white', borderRadius: '8px' }}>
-                        <div style={{ fontSize: '48px', marginBottom: '16px' }}>📖</div>
+                        <BookMarked size={48} color="#6366f1" style={{ marginBottom: '16px' }} />
                         <p style={{ margin: 0, fontSize: '16px' }}>You have no active loans</p>
                         <p style={{ margin: '8px 0 0 0', fontSize: '14px' }}>Visit the catalog to borrow books</p>
                     </div>
@@ -503,7 +502,7 @@ export const StudentReservations = () => {
                 </div>
             ) : (
                 <div style={{ textAlign: 'center', padding: '60px', color: '#6b7280', backgroundColor: 'white', borderRadius: '8px' }}>
-                    <div style={{ fontSize: '48px', marginBottom: '16px' }}>⏰</div>
+                    <Clock size={48} color="#f59e0b"  style={{ marginBottom: '16px' }} />
                     <p style={{ margin: 0, fontSize: '16px' }}>You have no reservations</p>
                     <p style={{ margin: '8px 0 0 0', fontSize: '14px' }}>Reserve books from the catalog</p>
                 </div>
@@ -612,7 +611,7 @@ export const StudentFines = () => {
                                             fontWeight: '600',
                                         }}
                                     >
-                                        {fine.is_paid ? '✓ PAID' : '⚠️ UNPAID'}
+                                        {fine.is_paid ? '✓ PAID' : 'UNPAID'}
                                     </span>
                                 </div>
                                 <div style={{ fontSize: '18px', fontWeight: '600', color: fine.is_paid ? '#10b981' : '#ef4444' }}>
@@ -628,7 +627,7 @@ export const StudentFines = () => {
                     </div>
                 ) : (
                     <div style={{ textAlign: 'center', padding: '60px', color: '#6b7280', backgroundColor: 'white', borderRadius: '8px' }}>
-                        <div style={{ fontSize: '48px', marginBottom: '16px' }}>🎉</div>
+                        <PartyPopper size={48} color="#10b981" style={{ marginBottom: '16px' }} />
                         <p style={{ margin: 0, fontSize: '16px' }}>You have no fines!</p>
                         <p style={{ margin: '8px 0 0 0', fontSize: '14px' }}>Keep up the good work returning books on time</p>
                     </div>
