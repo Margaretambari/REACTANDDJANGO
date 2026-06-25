@@ -5,6 +5,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.pagination import PageNumberPagination
 from rest_framework_simplejwt.authentication import JWTAuthentication
+from rest_framework.permissions import IsAuthenticated, AllowAny
 from django.utils import timezone
 from django.db.models import Q, F, Count
 from django.shortcuts import get_object_or_404
@@ -19,9 +20,34 @@ from .serializers import (
     ReservationSerializer, FineSerializer, ActivityLogSerializer,
     NotificationSerializer, BookBulkImportSerializer, FineConfigurationSerializer
 )
-from .permissions import IsLibrarian, IsPatron, IsLibrarianOrReadOnly
+from .permissions import IsLibrarian, IsPatron, IsLibrarianOrReadOnly,  IsHeadLibrarian, IsLibrarianOrHead
 from accounts.models import CustomUser
 
+def sync_overdue_fines(user=None):
+    
+    queryset = Loan.objects.filter(status='ACTIVE')
+    if user is not None:
+        queryset = queryset.filter(patron=user)
+
+    for loan in queryset:
+        if not loan.is_overdue():
+            continue
+        new_amount = loan.calculate_fine_amount()
+        fine, created = Fine.objects.get_or_create(
+            loan=loan,
+            defaults={'amount': new_amount}
+        )
+        if not created and not fine.is_paid and fine.amount != new_amount:
+            fine.amount = new_amount
+            fine.save()
+
+def get_librarian_department(user):
+    """Returns the department of a librarian, or None if head librarian."""
+    if not hasattr(user, 'profile'):
+        return None
+    if user.profile.role != 'LIBRARIAN':
+        return None
+    return user.profile.department
 
 class StandardResultsSetPagination(PageNumberPagination):
     page_size = 20
@@ -46,6 +72,20 @@ class BookViewSet(viewsets.ModelViewSet):
     ordering = ['-created_at']
     lookup_field = 'isbn'
 
+    def get_queryset(self):
+        user = self.request.user
+        
+        # Head Librarian sees ALL books
+        if user.profile.role == 'LIBRARIAN' and user.profile.department is None:
+            return Book.objects.all()
+        
+        # Department Librarian sees ONLY their department's books
+        if user.profile.role == 'LIBRARIAN' and user.profile.department is not None:
+            return Book.objects.filter(department=user.profile.department.code)
+        
+        # Regular users see all books
+        return Book.objects.all()
+
     def perform_create(self, serializer):
         book = serializer.save()
         ActivityLog.objects.create(
@@ -53,6 +93,13 @@ class BookViewSet(viewsets.ModelViewSet):
             action='BOOK_ADDED',
             description=f"Book '{book.title}' by {book.author} added (ISBN: {book.isbn})"
     )
+    def perform_create(self, serializer):
+        user = self.request.user
+        # If Department Librarian, auto-assign their department
+        if user.profile.department is not None:
+            serializer.save(department=user.profile.department.code)
+        else:
+            serializer.save()
 
     def get_permissions(self):
         if self.action in ['create', 'update', 'partial_update', 'destroy']:
@@ -133,6 +180,19 @@ class BookCopyViewSet(viewsets.ModelViewSet):
     serializer_class = BookCopySerializer
     authentication_classes = [JWTAuthentication]
 
+    def get_queryset(self):
+        user = self.request.user
+        
+        # Head Librarian sees ALL copies
+        if user.profile.role == 'LIBRARIAN' and user.profile.department is None:
+            return BookCopy.objects.all()
+        
+        # Department Librarian sees ONLY their department's copies
+        if user.profile.role == 'LIBRARIAN' and user.profile.department is not None:
+            return BookCopy.objects.filter(book__department=user.profile.department.code)
+        
+        return BookCopy.objects.all()
+    
     def get_permissions(self):
         if self.action in ['create', 'update', 'partial_update', 'destroy']:
             permission_classes = [IsLibrarian]
@@ -178,10 +238,31 @@ class LoanViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        if user.profile.role == 'LIBRARIAN':
+        
+        if user.profile.role == 'LIBRARIAN' and user.profile.department is None:
             return Loan.objects.all()
-        else:
-            return Loan.objects.filter(patron=user)
+        
+        if user.profile.role == 'LIBRARIAN' and user.profile.department is not None:
+            return Loan.objects.filter(
+                patron__profile__department=user.profile.department
+            )
+        
+        return Loan.objects.filter(patron=user)
+    
+    def get_permissions(self):
+        if self.action in ['return_book']:
+            return [IsLibrarianOrHead()]
+        if self.action in ['checkout']:
+            return [IsPatron()]
+        
+    
+        if self.action in ['my_loans', 'list', 'retrieve']:
+            return [IsAuthenticated()]
+
+        if self.action == 'overdue':
+            return [IsAuthenticated()]
+        
+        return [IsAuthenticated()]
 
     @action(detail=False, methods=['post'])
     def checkout(self, request):
@@ -293,26 +374,14 @@ class LoanViewSet(viewsets.ReadOnlyModelViewSet):
         # Calculate and create fine if overdue
         if loan.is_overdue():
             days_overdue = loan.days_overdue()
-            config = FineConfiguration.get_config()
-            flat_fee = float(config.flat_fee)
-            daily_rate = float(config.daily_rate)
-            weekly_interest = float(config.weekly_interest_rate) / 100
-
-            if days_overdue <= 7:
-                fine_amount = flat_fee
-            else:
-                # First week at base rate
-                fine_amount = flat_fee
-                remaining_days = days_overdue - 7
-                current_rate = daily_rate
-                while remaining_days > 0:
-                    current_rate = current_rate * (1 + weekly_interest)
-                    days_this_week = min(7, remaining_days)
-                    fine_amount += days_this_week * current_rate
-                    remaining_days -= days_this_week
-
-            fine_amount = round(fine_amount, 2)
-            Fine.objects.create(loan=loan, amount=fine_amount)
+            fine_amount = loan.calculate_fine_amount()
+            fine, created = Fine.objects.get_or_create(
+                loan=loan,
+                defaults={'amount': fine_amount}
+            )
+            if not created and not fine.is_paid:
+                fine.amount = fine_amount
+                fine.save()
             ActivityLog.objects.create(
                 user=request.user,
                 action='FINE_CREATED',
@@ -352,17 +421,26 @@ class ReservationViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        if user.profile.role == 'LIBRARIAN':
+        
+        # Head Librarian sees ALL reservations
+        if user.profile.role == 'LIBRARIAN' and user.profile.department is None:
             return Reservation.objects.all()
-        else:
-            return Reservation.objects.filter(patron=user)
+        
+        # Department Librarian sees ONLY reservations for books in their department
+        if user.profile.role == 'LIBRARIAN' and user.profile.department is not None:
+            return Reservation.objects.filter(
+                book__department=user.profile.department.code
+            )
+        
+        # Regular users see only their own reservations
+        return Reservation.objects.filter(patron=user)
 
     def get_permissions(self):
-        if self.action in ['create', 'my_reservations']:
-           return [IsPatron()]
-        if self.action == 'cancel':
+        if self.action in ['create', 'my_reservations', 'cancel']:
             return [IsPatron()]
-        return [IsLibrarianOrReadOnly()]
+        if self.action in ['fulfill']:
+            return [IsLibrarianOrHead()]
+        return [IsLibrarianOrHead()]
 
     def create(self, request, *args, **kwargs):
         """Create a reservation"""
@@ -467,10 +545,41 @@ class FineViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        if user.profile.role == 'LIBRARIAN':
+        
+        # Head Librarian sees ALL fines
+        if user.profile.role == 'LIBRARIAN' and user.profile.department is None:
+            sync_overdue_fines()
             return Fine.objects.all()
-        else:
-            return Fine.objects.filter(loan__patron=user)
+        
+        # Department Librarian sees ONLY fines from users in their department
+        if user.profile.role == 'LIBRARIAN' and user.profile.department is not None:
+            sync_overdue_fines()
+            return Fine.objects.filter(
+                loan__patron__profile__department=user.profile.department
+            )
+        
+        # Regular users see only their own fines
+        sync_overdue_fines(user=user)
+        return Fine.objects.filter(loan__patron=user)
+    
+    def get_permissions(self):
+        if self.action in ['pay']:
+            return [IsPatron()]
+        if self.action in ['generate_fines']:
+            return [IsHeadLibrarian()]
+        if self.action == 'my_fines':
+            return [IsPatron()]
+        
+        if self.action in ['list', 'retrieve', 'outstanding']:
+            return [IsAuthenticated()]
+    
+        return [IsAuthenticated()]
+        
+    def get_librarian_department(user):
+    
+        if user.profile.role != 'LIBRARIAN':
+            return None
+        return user.profile.department
 
     @action(detail=True, methods=['post'])
     def pay(self, request, pk=None):
@@ -521,8 +630,24 @@ class ActivityLogViewSet(viewsets.ReadOnlyModelViewSet):
     search_fields = ['action', 'description']
     ordering = ['-timestamp']
 
+    def get_queryset(self):
+        user = self.request.user
+        
+        # Head Librarian sees ALL logs
+        if user.profile.role == 'LIBRARIAN' and user.profile.department is None:
+            return ActivityLog.objects.all()
+        
+        # Department Librarian sees ONLY logs from users in their department
+        if user.profile.role == 'LIBRARIAN' and user.profile.department is not None:
+            return ActivityLog.objects.filter(
+                user__profile__department=user.profile.department
+            )
+        
+        # Regular users see only their own logs
+        return ActivityLog.objects.filter(user=user)
+    
     def get_permissions(self):
-        return [IsLibrarian()]
+        return [IsLibrarianOrHead()]
 
     @action(detail=False, methods=['get'])
     def by_user(self, request):
@@ -542,7 +667,7 @@ class FineConfigurationViewSet(viewsets.ViewSet):
     authentication_classes = [JWTAuthentication]
 
     def get_permissions(self):
-        return [IsLibrarian()]
+        return [IsHeadLibrarian()]
 
     @action(detail=False, methods=['get'], url_path='current')
     def current(self, request):

@@ -5,13 +5,14 @@ from accounts.models import CustomUser
 
 class BookSerializer(serializers.ModelSerializer):
     available_copies = serializers.SerializerMethodField()
+    department_name = serializers.CharField(source='department.name', read_only=True, allow_null=True)
 
     class Meta:
         model = Book
         fields = [
             'isbn', 'title', 'author', 'subject_category', 'publisher',
             'publication_date', 'genre', 'description', 'total_copies',
-            'available_copies', 'created_at', 'updated_at'
+            'available_copies', 'department_name', 'department', 'cover_image', 'created_at', 'updated_at'
         ]
         read_only_fields = ['created_at', 'updated_at']
 

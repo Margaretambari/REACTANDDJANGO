@@ -14,8 +14,12 @@ export const bookService = {
     getBook: (isbn) => apiClient.get(`/library/books/${isbn}/`),
     getAvailableBooks: () => apiClient.get('/library/books/available_books/'),
     getBookCopies: (isbn) => apiClient.get(`/library/books/${isbn}/copies/`),
-    createBook: (bookData) => apiClient.post('/library/books/', bookData),
-    updateBook: (isbn, bookData) => apiClient.patch(`/library/books/${isbn}/`, bookData),
+    createBook: (bookData) => apiClient.post('/library/books/', bookData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+    }),
+    updateBook: (isbn, bookData) => apiClient.patch(`/library/books/${isbn}/`, bookData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+    }),
     deleteBook: (isbn) => apiClient.delete(`/library/books/${isbn}/`),
     bulkImportBooks: (file) => {
         const formData = new FormData();
@@ -85,4 +89,25 @@ export const notificationService = {
 export const fineConfigService = {
     getConfig: () => apiClient.get('/library/fine-configurations/current/'),
     updateConfig: (data) => apiClient.patch('/library/fine-configurations/update/', data),
+};
+
+export const departmentService = {
+    getAll: () => apiClient.get('/auth/departments/'),
+};
+
+
+export const userManagementService = {
+    getAllUsers: (params = {}) => apiClient.get('/users/', { params }),
+    getLibrarians: () => apiClient.get('/users/librarians/'),
+    getNonLibrarians: () => apiClient.get('/users/non_librarians/'),
+    
+    // Assign user as librarian for a department
+    assignLibrarian: (userId, departmentCode, role = 'LIBRARIAN') => 
+        apiClient.post('/users/assign_librarian/', {
+            user_id: userId,
+            department_code: departmentCode,
+            role: role
+        }),
+    
+    getUser: (id) => apiClient.get(`/users/${id}/`),
 };

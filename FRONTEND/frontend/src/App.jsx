@@ -15,6 +15,19 @@ import { StudentCatalog, StudentLoans, StudentReservations, StudentFines } from 
 import { LibrarianDashboard, LibrarianInventory, LibrarianLoans, LibrarianFines, LibrarianReservations, LibrarianPatrons, LibrarianLogs, LibrarianFineSettings } from './pages/Librarian/LibrarianPages';
 import { AppLayout } from "./components/Layout";
 
+import { UserManagement } from './pages/UserManagement';
+import { useAuth } from './hooks/useAuth';
+
+const HeadLibrarianRoute = ({ children }) => {
+    const { user } = useAuth();
+    const isHeadLibrarian = user?.role === 'LIBRARIAN' && !user?.department;
+    
+    if (!isHeadLibrarian) {
+        return <Navigate to="/librarian/dashboard" replace />;
+    }
+    return children;
+};
+
 function App() {
   return (
     <BrowserRouter>
@@ -58,6 +71,14 @@ function App() {
               </RoleProtectedRoute>
           }
         />
+
+        <Route path="/librarian/user-management" element={
+            <RoleProtectedRoute allowedRoles={['LIBRARIAN']}>
+              <HeadLibrarianRoute>
+                <UserManagement />
+              </HeadLibrarianRoute>
+            </RoleProtectedRoute>
+          } />
 
         {/* Librarian Dashboard */}
         <Route path="/librarian/dashboard"
@@ -109,13 +130,13 @@ function App() {
             </RoleProtectedRoute>
           }
         />
-        <Route path="/librarian/fine-settings"
-          element={
+        <Route path="/librarian/fine-settings" element={
             <RoleProtectedRoute allowedRoles={['LIBRARIAN']}>
-              <LibrarianFineSettings />
+              <HeadLibrarianRoute>
+                <LibrarianFineSettings />
+              </HeadLibrarianRoute>
             </RoleProtectedRoute>
-          }
-        />
+          } />
         </Route>
 
         {/* Catch-all redirect */}

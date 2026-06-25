@@ -1,5 +1,8 @@
 import { getStatusColor } from '../utils/helpers';
 import { useState } from 'react';
+import {
+    BookOpen,
+} from 'lucide-react';
 
 export const StatusBadge = ({ status, children }) => {
     const bgColor = getStatusColor(status);
@@ -23,6 +26,10 @@ export const StatusBadge = ({ status, children }) => {
 export const BookCard = ({ book, onSelect }) => {
     const [hovered, setHovered] = useState(false);
 
+    const handleCardClick = () => {
+        onSelect && onSelect(book, 'view');
+    };
+    
     return (
         <div
             style={{
@@ -40,91 +47,19 @@ export const BookCard = ({ book, onSelect }) => {
                 position: 'relative',
                 overflow: 'hidden',
             }}
-            onClick={onSelect}
+            onClick={handleCardClick}
             onMouseEnter={() => setHovered(true)}
             onMouseLeave={() => setHovered(false)}
         >
-            {/* Hover overlay */}
-            {/* Hover overlay */}
-<div style={{
-    position: 'absolute',
-    top: 0, left: 0, right: 0, bottom: 0,
-    backgroundColor: 'rgba(17, 24, 39, 0.92)',
-    borderRadius: '8px',
-    opacity: hovered ? 1 : 0,
-    transition: 'opacity 0.25s ease',
-    padding: '20px',
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'center',
-    gap: '7px',
-    color: 'white',
-    fontSize: '13px',
-    zIndex: 2,
-}}>
-    <p style={{ margin: 0, fontWeight: '700', fontSize: '15px' }}>{book.title}</p>
-    <p style={{ margin: 0 }}><strong>Author:</strong> {book.author || 'Unknown'}</p>
-    <p style={{ margin: 0 }}><strong>ISBN:</strong> {book.isbn || 'N/A'}</p>
-    <p style={{ margin: 0 }}><strong>Publisher:</strong> {book.publisher || 'N/A'}</p>
-    <p style={{ margin: 0 }}><strong>Genre:</strong> {book.genre || 'N/A'}</p>
-    <p style={{ margin: 0 }}><strong>Category:</strong> {book.subject_category || 'N/A'}</p>
-    <p style={{ margin: 0, fontWeight: '600', color: book.available_copies > 0 ? '#10b981' : '#ef4444' }}>
-        Available Copies: {book.available_copies || 0}
-    </p>
+        
 
-    {/* Action buttons */}
-    <div style={{ display: 'flex', gap: '8px', marginTop: '10px' }}>
-        {book.available_copies > 0 ? (
-            <>
-                <button
-                    onClick={(e) => { e.stopPropagation(); onSelect && onSelect(book, 'checkout'); }}
-                    style={{
-                        flex: 1,
-                        padding: '8px',
-                        backgroundColor: '#3b82f6',
-                        color: 'white',
-                        border: 'none',
-                        borderRadius: '6px',
-                        fontWeight: '600',
-                        fontSize: '13px',
-                        cursor: 'pointer',
-                    }}
-                >
-                    Checkout
-                </button>
-                <button
-                    onClick={(e) => { e.stopPropagation(); onSelect && onSelect(book, 'reserve'); }}
-                    style={{
-                        flex: 1,
-                        padding: '8px',
-                        backgroundColor: '#6b7280',
-                        color: 'white',
-                        border: 'none',
-                        borderRadius: '6px',
-                        fontWeight: '600',
-                        fontSize: '13px',
-                        cursor: 'pointer',
-                    }}
-                >
-                    Reserve
-                </button>
-            </>
-        ) : (
-            <button disabled style={{
-                flex: 1, padding: '8px', backgroundColor: '#4b5563',
-                color: '#9ca3af', border: 'none', borderRadius: '6px',
-                fontWeight: '600', fontSize: '13px', cursor: 'not-allowed',
-            }}>
-                Not Available
-            </button>
-        )}
-    </div>
-</div>
+    
+
 
             {/* Card content */}
             <div style={{
-                backgroundColor: '#f3f4f6',
-                height: '200px',
+                backgroundColor: book.cover_image ? 'transparent' : '#f3f4f6',
+                height: '280px',
                 borderRadius: '4px',
                 marginBottom: '12px',
                 display: 'flex',
@@ -133,26 +68,87 @@ export const BookCard = ({ book, onSelect }) => {
                 color: '#9ca3af',
                 fontSize: '36px',
                 fontWeight: 'bold',
+                overflow: 'hidden',
             }}>
-                📚
+                {book.cover_image ? (
+                    <img
+                        src={book.cover_image}
+                        alt={book.title}
+                        style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                    />
+                ) : (
+                <BookOpen size={72} color="#9ca3af" />
+                )}
             </div>
             <h3 style={{ margin: '0 0 8px 0', fontSize: '16px', fontWeight: '600', color: '#111827' }}>
                 {book.title}
             </h3>
-            <p style={{ margin: '0 0 4px 0', fontSize: '14px', color: '#6b7280' }}>
-                by {book.author}
-            </p>
-            <p style={{ margin: '0 0 8px 0', fontSize: '12px', color: '#9ca3af' }}>
-                ISBN: {book.isbn}
-            </p>
-            <div style={{ marginBottom: '12px', flex: 1 }}>
+            <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginBottom: '12px',
+                flex: 1,
+            }}>
                 <StatusBadge status={book.genre}>{book.genre}</StatusBadge>
+                {book.available_copies !== undefined && (
+                    <p style={{ margin: 0, fontSize: '14px', color: '#10b981', fontWeight: '500' }}>
+                        Available: {book.available_copies}
+                    </p>
+                )}
             </div>
-            {book.available_copies !== undefined && (
-                <p style={{ margin: '0 0 12px 0', fontSize: '14px', color: '#10b981', fontWeight: '500' }}>
-                    Available: {book.available_copies}
-                </p>
-            )}
+
+{/* Action buttons */}
+            <div style={{ display: 'flex', gap: '8px', marginTop: 'auto', paddingTop: '12px' }}>
+                {book.available_copies > 0 ? (
+                    <>
+                        <button
+                            onClick={(e) => { e.stopPropagation(); onSelect && onSelect(book, 'checkout'); }}
+                            style={{
+                                flex: 1,
+                                padding: '8px',
+                                backgroundColor: '#3b82f6',
+                                color: 'white',
+                                border: 'none',
+                                borderRadius: '6px',
+                                fontWeight: '600',
+                                fontSize: '13px',
+                                cursor: 'pointer',
+                            }}
+                            onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#2563eb'}
+                            onMouseLeave={(e) => e.currentTarget.style.backgroundColor = '#3b82f6'}
+                        >
+                            Checkout
+                        </button>
+                        <button
+                            onClick={(e) => { e.stopPropagation(); onSelect && onSelect(book, 'reserve'); }}
+                            style={{
+                                flex: 1,
+                                padding: '8px 12px',
+                                backgroundColor: '#6b7280',
+                                color: 'white',
+                                border: 'none',
+                                borderRadius: '6px',
+                                fontWeight: '600',
+                                fontSize: '13px',
+                                cursor: 'pointer',
+                            }}
+                            onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#4b5563'}
+                            onMouseLeave={(e) => e.currentTarget.style.backgroundColor = '#6b7280'}
+                        >
+                            Reserve
+                        </button>
+                    </>
+                ) : (
+                    <button disabled style={{
+                        flex: 1, padding: '8px 12px', backgroundColor: '#4b5563',
+                        color: '#9ca3af', border: 'none', borderRadius: '6px',
+                        fontWeight: '600', fontSize: '13px', cursor: 'not-allowed',
+                    }}>
+                        Not Available
+                    </button>
+                )}
+            </div>
         </div>
     );
 };
@@ -358,31 +354,57 @@ export const Button = ({ children, primary = false, danger = false, loading = fa
 
 export const StatsCard = ({ title, value, icon = '', delta }) => {
     return (
-        <div
+         <div
             style={{
-                backgroundColor: 'white',
-                padding: '16px',
-                borderRadius: '8px',
-                boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
+                background: 'linear-gradient(135deg, #F4F5F7 100%)',
+                borderRadius: '16px',
+                padding: '20px 24px',
+                color: 'black',
+                position: 'relative',
+                overflow: 'hidden',
+                boxShadow: '0 4px 20px rgba(102, 126, 234, 0.25)',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '12px',
+                gap: '16px',
+                transition: 'transform 0.2s ease, box-shadow 0.2s ease',
+                cursor: 'pointer',
+            }}
+            onMouseEnter={(e) => {
+                e.currentTarget.style.transform = 'translateY(-3px)';
+                e.currentTarget.style.boxShadow = '0 8px 30px rgba(102, 126, 234, 0.35)';
+            }}
+            onMouseLeave={(e) => {
+                e.currentTarget.style.transform = 'translateY(0)';
+                e.currentTarget.style.boxShadow = '0 4px 20px rgba(102, 126, 234, 0.25)';
             }}
         >
             <div
                 style={{
                     fontSize: '28px',
                     lineHeight: 1,
+                    background: 'rgba(255,255,255,0.15)',
+                    padding: '10px',
+                    borderRadius: '12px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
                 }}
             >
                 {icon}
             </div>
             <div style={{ flex: 1 }}>
-                <div style={{ fontSize: '12px', color: '#6b7280', fontWeight: 600 }}>{title}</div>
-                <div style={{ fontSize: '24px', fontWeight: '700', color: '#111' }}>{value}</div>
+                <div style={{ fontSize: '13px', opacity: 0.85, fontWeight: 500, letterSpacing: '0.3px' }}>{title}</div>
+                <div style={{ fontSize: '26px', fontWeight: '700', color: 'black' }}>{value}</div>
             </div>
             {delta !== undefined && (
-                <div style={{ fontSize: '12px', color: delta >= 0 ? '#10b981' : '#ef4444', fontWeight: 600 }}>
+                <div style={{ 
+                    fontSize: '13px', 
+                    color: delta >= 0 ? '#a7f3d0' : '#fca5a5', 
+                    fontWeight: 600,
+                    background: 'rgba(255,255,255,0.15)',
+                    padding: '4px 12px',
+                    borderRadius: '20px',
+                }}>
                     {delta >= 0 ? `+${delta}` : delta}
                 </div>
             )}

@@ -10,7 +10,8 @@ import { Modal } from '../../components/FormComponents';
 import { bookService, loanService, fineService, reservationService } from '../../services/libraryService';
 import { formatDate } from '../../utils/helpers';
 import { useAuth } from '../../hooks/useAuth.jsx';
-import { Navigate } from 'react-router-dom';import {
+import { Navigate } from 'react-router-dom';
+import {
     BookOpen, BookMarked, Clock, PartyPopper
 } from 'lucide-react';
 
@@ -167,6 +168,9 @@ export const StudentCatalog = () => {
                                         handleCheckout(book);
                                     } else if (action === 'reserve') {
                                         handleReserve(book);
+                                    } else if (action === 'view') {
+                                        setSelectedBook(book);
+                                        setShowModal(true);
                                     }
                                 }}
                             />
@@ -186,48 +190,29 @@ export const StudentCatalog = () => {
                         setSelectedBook(null);
                         setError(null);
                     }}
-                    footer={
-                        <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
-                            <Button onClick={() => setShowModal(false)}>Cancel</Button>
-                            {selectedBook?.available_copies > 0 && (
-                                <>
-                                    <Button 
-                                        primary 
-                                        disabled={checkingOut || reserving} 
-                                        onClick={() => handleCheckout(selectedBook)}
-                                    >
-                                        {checkingOut ? 'Checking out...' : 'Checkout'}
-                                    </Button>
-                                    <Button 
-                                        disabled={reserving || checkingOut} 
-                                        onClick={() => handleReserve(selectedBook)}
-                                        style={{ backgroundColor: '#6b7280' }}
-                                    >
-                                        {reserving ? 'Reserving...' : 'Reserve'}
-                                    </Button>
-                                </>
-                            )}
-                            {selectedBook?.available_copies === 0 && (
-                                <Button disabled style={{ backgroundColor: '#9ca3af' }}>
-                                    Not Available
-                                </Button>
-                            )}
-                        </div>
-                    }
                 >
                     {selectedBook && (
                         <div>
                             <div style={{ 
-                                backgroundColor: '#f3f4f6', 
                                 height: '200px', 
                                 borderRadius: '8px', 
                                 marginBottom: '20px', 
                                 display: 'flex', 
                                 alignItems: 'center', 
-                                justifyContent: 'center', 
-                                fontSize: '60px' 
+                                justifyContent: 'center',
+                                backgroundColor: selectedBook.cover_image ? 'transparent' : '#1a3a6b',
+                                overflow: 'hidden',
                             }}>
-                                <BookOpen size={72} color="#9ca3af" />
+                                {selectedBook.cover_image ? (
+                                    <img 
+                                        src={selectedBook.cover_image} 
+                                        alt={selectedBook.title}
+                                        style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                                    />
+                                ) : (
+                                    
+                                    <BookOpen size={72} color="#9ca3af" />
+                                )}
                             </div>
                             <div style={{ display: 'grid', gap: '12px' }}>
                                 <p style={{ margin: 0 }}>
@@ -615,7 +600,7 @@ export const StudentFines = () => {
                                     </span>
                                 </div>
                                 <div style={{ fontSize: '18px', fontWeight: '600', color: fine.is_paid ? '#10b981' : '#ef4444' }}>
-                                    ${parseFloat(fine.amount || 0).toFixed(2)}
+                                    KES {parseFloat(fine.amount || 0).toFixed(2)}
                                 </div>
                                 {fine.created_date && (
                                     <p style={{ margin: '8px 0 0 0', fontSize: '11px', color: '#9ca3af' }}>

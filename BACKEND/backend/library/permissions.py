@@ -46,3 +46,43 @@ class IsLibrarianOrReadOnly(IsAuthenticated):
         if request.method in ['GET', 'HEAD', 'OPTIONS']:
             return True
         return request.user.profile.role == 'LIBRARIAN'
+
+
+class IsHeadLibrarian(BasePermission):
+    """Only Head Librarian (no department assigned) can access"""
+    def has_permission(self, request, view):
+        return (
+            request.user.is_authenticated and
+            request.user.profile.role == 'LIBRARIAN' and
+            request.user.profile.department is None
+        )
+
+class IsDepartmentLibrarian(BasePermission):
+    """Department Librarian (has department assigned)"""
+    def has_permission(self, request, view):
+        return (
+            request.user.is_authenticated and
+            request.user.profile.role == 'LIBRARIAN' and
+            request.user.profile.department is not None
+        )
+
+class IsLibrarianOrHead(BasePermission):
+    """Allows access to both Head and Department Librarians"""
+    def has_permission(self, request, view):
+        return (
+            request.user.is_authenticated and
+            request.user.profile.role == 'LIBRARIAN'
+        )
+
+class IsHeadLibrarianOrReadOnly(BasePermission):
+    """Head Librarian has full access, Department Librarians can only read"""
+    def has_permission(self, request, view):
+        if not request.user.is_authenticated:
+            return False
+        if request.user.profile.role != 'LIBRARIAN':
+            return False
+        # Head Librarian (no department) can do everything
+        if request.user.profile.department is None:
+            return True
+        # Department Librarian can only read (GET)
+        return request.method in ['GET', 'HEAD', 'OPTIONS']

@@ -12,13 +12,17 @@ class DepartmentSerializer(serializers.ModelSerializer):
 class CustomUserSerializer(serializers.ModelSerializer):
     role = serializers.SerializerMethodField()
     department = serializers.SerializerMethodField()
+    department_name = serializers.SerializerMethodField()
+    department_code = serializers.SerializerMethodField()
+    is_head_librarian = serializers.SerializerMethodField()
     loan_period_days = serializers.SerializerMethodField()
     max_books = serializers.SerializerMethodField()
 
     class Meta:
         model = CustomUser
         fields = ('id', 'email', 'username', 'first_name', 'last_name',
-                  'reg_number', 'role', 'department', 'loan_period_days', 'max_books')
+                  'reg_number', 'role', 'department', 'department_name',
+                  'department_code', 'is_head_librarian', 'loan_period_days', 'max_books')
 
     def get_role(self, obj):
         return obj.profile.role if hasattr(obj, 'profile') else None
@@ -28,13 +32,26 @@ class CustomUserSerializer(serializers.ModelSerializer):
             return DepartmentSerializer(obj.profile.department).data
         return None
 
+    def get_department_name(self, obj):
+        if hasattr(obj, 'profile') and obj.profile.department:
+            return obj.profile.department.name
+        return None
+
+    def get_department_code(self, obj):
+        if hasattr(obj, 'profile') and obj.profile.department:
+            return obj.profile.department.code
+        return None
+
+    def get_is_head_librarian(self, obj):
+        if hasattr(obj, 'profile'):
+            return obj.profile.role == 'LIBRARIAN' and obj.profile.department is None
+        return False
+
     def get_loan_period_days(self, obj):
         return obj.profile.get_loan_period() if hasattr(obj, 'profile') else 14
 
     def get_max_books(self, obj):
         return obj.profile.max_books if hasattr(obj, 'profile') else 3
-
-
 class UserRegistrationSerializer(serializers.ModelSerializer):
     first_name = serializers.CharField(required=True)
     last_name = serializers.CharField(required=True)

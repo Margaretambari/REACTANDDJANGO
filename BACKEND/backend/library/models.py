@@ -28,6 +28,16 @@ class Book(models.Model):
     genre = models.CharField(max_length=20, choices=GENRE_CHOICES)
     description = models.TextField(blank=True, null=True)
     total_copies = models.PositiveIntegerField(default=1)
+    department = models.ForeignKey(
+        'accounts.Department',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='books',
+        help_text="Department this book belongs to. Null means it belongs to all departments."
+    )
+    department = models.CharField(max_length=100, blank=True, null=True)
+    cover_image = models.ImageField(upload_to='book_covers/', blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -121,6 +131,32 @@ class Loan(models.Model):
             return 0
         remaining = (self.due_date - timezone.now().date()).days
         return max(0, remaining)
+    
+    def calculate_fine_amount(self):
+        """Calculate what the fine should be based on current overdue days and config"""
+        from .models import FineConfiguration
+        days_overdue = self.days_overdue()
+        if days_overdue <= 0:
+            return 0
+
+        config = FineConfiguration.get_config()
+        flat_fee = float(config.flat_fee)
+        daily_rate = float(config.daily_rate)
+        weekly_interest = float(config.weekly_interest_rate) / 100
+
+        if days_overdue <= 7:
+            fine_amount = flat_fee
+        else:
+            fine_amount = flat_fee
+            remaining_days = days_overdue - 7
+            current_rate = daily_rate
+            while remaining_days > 0:
+                current_rate = current_rate * (1 + weekly_interest)
+                days_this_week = min(7, remaining_days)
+                fine_amount += days_this_week * current_rate
+                remaining_days -= days_this_week
+
+        return round(fine_amount, 2)
 
 
 class Reservation(models.Model):

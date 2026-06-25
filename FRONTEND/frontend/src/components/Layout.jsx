@@ -80,7 +80,10 @@ export const Navbar = ({ user }) => {
     );
 };
 
-export const Sidebar = ({ role, activeLink }) => {
+export const Sidebar = ({ role, activeLink, user }) => {
+    const isHeadLibrarian = user?.role === 'LIBRARIAN' && !user?.department;
+
+    
     const menuItems = {
         LIBRARIAN: [
             { label: 'Dashboard', path: '/librarian/dashboard', icon:<LayoutDashboard size={18} /> },
@@ -89,8 +92,9 @@ export const Sidebar = ({ role, activeLink }) => {
             { label: 'Loans', path: '/librarian/loans', icon:<ClipboardList size={18} /> },
             { label: 'Reservations', path: '/librarian/reservations', icon:<Clock size={18} /> },
             { label: 'Fines', path: '/librarian/fines', icon: <Banknote size={18} />},
-            { label: 'Fine Settings', path: '/librarian/fine-settings', icon: <Settings size={18} /> },
+            { label: 'Fine Settings', path: '/librarian/fine-settings', icon: <Settings size={18} />, show: isHeadLibrarian },
             { label: 'Activity Logs', path: '/librarian/logs', icon:<ScrollText size={18} /> },
+            { label: 'User Management', path: '/librarian/user-management', icon:<Users size={18} />, show: isHeadLibrarian },
         ],
         TEACHER: [
             { label: 'Catalog', path: '/student/catalog', icon: <BookOpen size={18} /> },
@@ -106,12 +110,12 @@ export const Sidebar = ({ role, activeLink }) => {
         ],
     };
 
-    const items = menuItems[role] || [];
+    const items = (menuItems[role] || []).filter(item => item.show !== false);
 
     return (
         <aside
             style={{
-                backgroundColor: '#f3f4f6',
+                backgroundColor: '#1a3a6b',
                 width: '250px',
                 borderRight: '1px solid #e5e7eb',
                 minHeight: 'calc(100vh - 64px)',
@@ -128,7 +132,7 @@ export const Sidebar = ({ role, activeLink }) => {
                             alignItems: 'center                                                                                                                                                                                                                                                                                                                                                                                                                               ',
                             gap: '12px',
                             padding: '12px 20px',
-                            color: activeLink === item.path ? '#3b82f6' : '#374151',
+                            color: activeLink === item.path ? '#3b82f6' : '#dbeafe',
                             textDecoration: 'none',
                             backgroundColor: activeLink === item.path ? '#dbeafe' : 'transparent',
                             borderLeft: activeLink === item.path ? '3px solid #3b82f6' : '3px solid transparent',
@@ -140,11 +144,13 @@ export const Sidebar = ({ role, activeLink }) => {
                         onMouseEnter={(e) => {
                             if (activeLink !== item.path) {
                                 e.currentTarget.style.backgroundColor = '#e5e7eb';
+                                e.currentTarget.style.color = '#1a3a6b';
                             }
                         }}
                         onMouseLeave={(e) => {
                             if (activeLink !== item.path) {
                                 e.currentTarget.style.backgroundColor = 'transparent';
+                                e.currentTarget.style.color = '#dbeafe';
                             }
                         }}
                     >
@@ -165,7 +171,7 @@ export const AppLayout = () => {
         <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh', width: '100%' }}>
             <Navbar user={user} />
             <div style={{ display: 'flex', flex: 1 }}>
-                <Sidebar role={user?.role} activeLink={location.pathname} />
+                <Sidebar role={user?.role} activeLink={location.pathname} user={user} />
                 <main
                     style={{
                         flex: 1,
