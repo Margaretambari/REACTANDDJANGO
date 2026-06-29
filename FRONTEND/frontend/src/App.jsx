@@ -6,13 +6,12 @@ import { ProtectedRoute, RoleProtectedRoute } from './components/ProtectedRoute'
 // Auth Pages
 import Home from './pages/Home';
 import Login from './pages/login_new';
-import Register from './pages/Register_new';
 
 // Student Pages
 import { StudentCatalog, StudentLoans, StudentReservations, StudentFines } from './pages/Student/StudentPages';
 
 // Librarian Pages
-import { LibrarianDashboard, LibrarianInventory, LibrarianLoans, LibrarianFines, LibrarianReservations, LibrarianPatrons, LibrarianLogs, LibrarianFineSettings } from './pages/Librarian/LibrarianPages';
+import { LibrarianDashboard, LibrarianInventory, LibrarianLoans, LibrarianFines, LibrarianReservations, LibrarianPatrons, LibrarianLogs, LibrarianFineSettings, LibrarianDepartments } from './pages/Librarian/LibrarianPages';
 import { AppLayout } from "./components/Layout";
 
 import { UserManagement } from './pages/UserManagement';
@@ -36,7 +35,7 @@ function App() {
         
           
           <Route path="/login" element={<Login />} />
-          <Route path="/register" element={<Register />} />
+      
         
           <Route element={<ProtectedRoute><AppLayout /></ProtectedRoute>}>
           <Route index path="/" element={<Home />} />
@@ -78,7 +77,17 @@ function App() {
                 <UserManagement />
               </HeadLibrarianRoute>
             </RoleProtectedRoute>
-          } />
+          } 
+        />
+
+        <Route path="/librarian/departments" element={
+            <RoleProtectedRoute allowedRoles={['LIBRARIAN']}>
+              <HeadLibrarianRoute>
+                <LibrarianDepartments />
+              </HeadLibrarianRoute>
+            </RoleProtectedRoute>
+          } 
+        />
 
         {/* Librarian Dashboard */}
         <Route path="/librarian/dashboard"

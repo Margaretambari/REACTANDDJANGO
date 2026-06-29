@@ -5,6 +5,7 @@ from accounts.models import CustomUser
 
 class BookSerializer(serializers.ModelSerializer):
     available_copies = serializers.SerializerMethodField()
+    total_copies = serializers.SerializerMethodField()
     department_name = serializers.CharField(source='department.name', read_only=True, allow_null=True)
 
     class Meta:
@@ -18,6 +19,9 @@ class BookSerializer(serializers.ModelSerializer):
 
     def get_available_copies(self, obj):
         return obj.available_copies_count()
+
+    def get_total_copies(self, obj):
+        return obj.bookcopy_set.count()
 
 
 class BookCopySerializer(serializers.ModelSerializer):
@@ -51,6 +55,9 @@ class BookCopySerializer(serializers.ModelSerializer):
 
 class LoanSerializer(serializers.ModelSerializer):
     patron_email = serializers.CharField(source='patron.email', read_only=True)
+    patron_username = serializers.CharField(source='patron.username', read_only=True)
+    patron_full_name = serializers.SerializerMethodField()
+    patron_reg_number = serializers.CharField(source='patron.reg_number', read_only=True, allow_null=True)
     book_title = serializers.CharField(source='book_copy.book.title', read_only=True)
     is_overdue = serializers.SerializerMethodField()
     days_overdue = serializers.SerializerMethodField()
@@ -59,7 +66,7 @@ class LoanSerializer(serializers.ModelSerializer):
     class Meta:
         model = Loan
         fields = [
-            'id', 'patron', 'patron_email', 'book_copy', 'book_title',
+            'id', 'patron', 'patron_email','patron_username', 'patron_full_name', 'patron_reg_number', 'book_copy', 'book_title',
             'issue_date', 'due_date', 'return_date', 'status',
             'is_overdue', 'days_overdue', 'days_remaining', 'created_at'
         ]
@@ -73,17 +80,24 @@ class LoanSerializer(serializers.ModelSerializer):
 
     def get_days_remaining(self, obj):
         return obj.days_remaining()
+    
+    def get_patron_full_name(self, obj):
+        return obj.patron.get_full_name() or obj.patron.username
+
+    def get_patron_reg_number(self, obj):
+        return obj.patron.reg_number
 
 
 class ReservationSerializer(serializers.ModelSerializer):
     patron_email = serializers.CharField(source='patron.email', read_only=True)
+    patron_username = serializers.CharField(source='patron.username', read_only=True)
     book_title = serializers.CharField(source='book.title', read_only=True)
     is_expired = serializers.SerializerMethodField()
 
     class Meta:
         model = Reservation
         fields = [
-            'id', 'patron', 'patron_email', 'book', 'book_title',
+            'id', 'patron', 'patron_email','patron_username', 'book', 'book_title',
             'request_date', 'fulfilled_date', 'expiry_date', 'status',
             'queue_position', 'is_expired', 'created_at'
         ]
@@ -95,12 +109,13 @@ class ReservationSerializer(serializers.ModelSerializer):
 
 class FineSerializer(serializers.ModelSerializer):
     patron_email = serializers.CharField(source='loan.patron.email', read_only=True)
+    patron_username = serializers.CharField(source='loan.patron.username', read_only=True)
     book_title = serializers.CharField(source='loan.book_copy.book.title', read_only=True)
 
     class Meta:
         model = Fine
         fields = [
-            'id', 'loan', 'patron_email', 'book_title',
+            'id', 'loan', 'patron_email', 'patron_username', 'book_title',
             'amount', 'is_paid', 'paid_date', 'created_at'
         ]
         read_only_fields = ['id', 'loan', 'created_at']
@@ -108,10 +123,11 @@ class FineSerializer(serializers.ModelSerializer):
 
 class ActivityLogSerializer(serializers.ModelSerializer):
     user_email = serializers.CharField(source='user.email', read_only=True, allow_null=True)
+    user_username = serializers.CharField(source='user.username', read_only=True, allow_null=True)
 
     class Meta:
         model = ActivityLog
-        fields = ['id', 'user', 'user_email', 'action', 'description', 'timestamp']
+        fields = ['id', 'user', 'user_email','user_username', 'action', 'description', 'timestamp']
         read_only_fields = ['timestamp', 'user']
 
 

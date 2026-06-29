@@ -233,6 +233,10 @@ class ActivityLog(models.Model):
         ('FINE_CREATED', 'Fine Created'),
         ('FINE_PAID', 'Fine Paid'),
         ('USER_CREATED', 'User Created'),
+        ('USER_UPDATED', 'User Updated'),
+        ('PASSWORD_CHANGED', 'Password Changed'),
+        ('LOGIN', 'Login'),
+        ('LOGOUT', 'Logout'),
     ]
     
     user = models.ForeignKey(CustomUser, on_delete=models.SET_NULL, null=True, related_name='activity_logs')

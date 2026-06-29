@@ -17,12 +17,14 @@ class CustomUserSerializer(serializers.ModelSerializer):
     is_head_librarian = serializers.SerializerMethodField()
     loan_period_days = serializers.SerializerMethodField()
     max_books = serializers.SerializerMethodField()
-
+    must_change_password = serializers.SerializerMethodField()
+    is_active = serializers.BooleanField(read_only=True)
     class Meta:
         model = CustomUser
         fields = ('id', 'email', 'username', 'first_name', 'last_name',
                   'reg_number', 'role', 'department', 'department_name',
-                  'department_code', 'is_head_librarian', 'loan_period_days', 'max_books')
+                  'department_code', 'is_head_librarian', 'loan_period_days', 'max_books', 
+                  'must_change_password', 'is_active')
 
     def get_role(self, obj):
         return obj.profile.role if hasattr(obj, 'profile') else None
@@ -52,6 +54,11 @@ class CustomUserSerializer(serializers.ModelSerializer):
 
     def get_max_books(self, obj):
         return obj.profile.max_books if hasattr(obj, 'profile') else 3
+    
+    def get_must_change_password(self, obj):
+        return obj.profile.must_change_password if hasattr(obj, 'profile') else False
+
+
 class UserRegistrationSerializer(serializers.ModelSerializer):
     first_name = serializers.CharField(required=True)
     last_name = serializers.CharField(required=True)
@@ -72,51 +79,34 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
     def validate_reg_number(self, value):
         if not value:
             return value
-        # Check uniqueness manually so we can give a clear error message
-        pattern = r'^(CS|LW|MD|BS|ED)/\d{3,6}/\d{2}$'
-        if not re.match(pattern, value.upper()):
-            raise serializers.ValidationError(
-                "Invalid format. Use DEPT/NUMBER/YEAR — e.g. CS/00100/23. "
-                "Allowed departments: CS, LW, MD, BS, ED."
-            )
-    
-    # Check uniqueness
         if CustomUser.objects.filter(reg_number__iexact=value).exists():
             raise serializers.ValidationError(
                 "A user with this registration number already exists."
             )
-        return value.upper() 
+        return value.upper()
+
     def validate(self, attrs):
         if attrs['password1'] != attrs['password2']:
             raise serializers.ValidationError({"password": "Passwords did not match."})
         password = attrs.get('password1', '')
         if len(password) < 8:
             raise serializers.ValidationError({"password": "Password must be at least 8 characters long."})
-
-        # Students and teachers must provide a reg number
         role = attrs.get('role', 'STUDENT')
         reg_number = attrs.get('reg_number', '')
         if role in ('STUDENT', 'TEACHER') and not reg_number:
             raise serializers.ValidationError({"reg_number": "Registration number is required for students and teachers."})
-
         return attrs
 
     def create(self, validated_data):
         role = validated_data.pop('role', 'STUDENT')
         password = validated_data.pop('password1')
         validated_data.pop('password2')
-
-        # Store empty reg_number as None so the unique constraint doesn't fire on multiple librarians
         reg_number = validated_data.get('reg_number', '') or None
         validated_data['reg_number'] = reg_number
-
         user = CustomUser.objects.create_user(password=password, **validated_data)
-
-        # Auto-detect department from reg number
         dept = None
         if reg_number:
             dept = Department.detect_department(reg_number)
-
         profile.objects.update_or_create(
             user=user,
             defaults={'role': role, 'department': dept}
@@ -146,3 +136,77 @@ class UserLoginSerializer(serializers.Serializer):
         raise serializers.ValidationError(
             {"detail": "Invalid registration number or password."}
         )
+    
+class AdminCreateUserSerializer(serializers.ModelSerializer):
+    first_name = serializers.CharField(required=True)
+    last_name = serializers.CharField(required=True)
+    role = serializers.ChoiceField(choices=profile.ROLE_CHOICES)
+    department_code = serializers.CharField(required=False, allow_blank=True, default='')
+    reg_number = serializers.CharField(required=False, allow_blank=True, default='')
+
+    class Meta:
+        model = CustomUser
+        fields = ('first_name', 'last_name', 'email', 'username', 'reg_number', 'role', 'department_code')
+
+    def validate_reg_number(self, value):
+        if not value:
+            return value
+        if CustomUser.objects.filter(reg_number__iexact=value).exists():
+            raise serializers.ValidationError("A user with this registration number already exists.")
+        return value.upper()
+    
+    def validate(self, attrs):
+        role = attrs.get('role', 'STUDENT')
+        reg_number = attrs.get('reg_number', '')
+        if role in ('STUDENT', 'TEACHER') and not reg_number:
+            raise serializers.ValidationError({"reg_number": "Registration number is required for students and teachers."})
+        return attrs
+
+    def create(self, validated_data):
+        role = validated_data.pop('role', 'STUDENT')
+        department_code = validated_data.pop('department_code', '') or ''
+        reg_number = validated_data.get('reg_number', '') or None
+        validated_data['reg_number'] = reg_number
+
+        # Generate default password
+        dept_code = department_code.lower() if department_code else 'lib'
+        if role == 'LIBRARIAN':
+            default_password = f"lib123"
+        elif role == 'TEACHER':
+            default_password = f"{dept_code}12345"
+        else:
+            default_password = f"{dept_code}123"
+
+        user = CustomUser.objects.create_user(password=default_password, **validated_data)
+
+        dept = None
+        if department_code:
+            try:
+                dept = Department.objects.get(code=department_code.upper())
+            except Department.DoesNotExist:
+                pass
+        elif reg_number:
+            dept = Department.detect_department(reg_number)
+
+        profile.objects.update_or_create(
+            user=user,
+            defaults={'role': role, 'department': dept, 'must_change_password': True}
+        )
+        return user, default_password
+
+
+class ChangePasswordSerializer(serializers.Serializer):
+    new_password = serializers.CharField(write_only=True)
+    confirm_password = serializers.CharField(write_only=True)
+
+    def validate(self, attrs):
+        if attrs['new_password'] != attrs['confirm_password']:
+            raise serializers.ValidationError({"confirm_password": "Passwords do not match."})
+        pw = attrs['new_password']
+        if len(pw) < 8:
+            raise serializers.ValidationError({"new_password": "Password must be at least 8 characters."})
+        if not re.search(r'[A-Z]', pw):
+            raise serializers.ValidationError({"new_password": "Password must contain at least one uppercase letter."})
+        if not re.search(r'[0-9]', pw):
+            raise serializers.ValidationError({"new_password": "Password must contain at least one number."})
+        return attrs

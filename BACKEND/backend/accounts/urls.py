@@ -3,6 +3,7 @@ from .views import *
 from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import TokenRefreshView
 from .views import DepartmentListAPIView, UserRegistrationAPIView, UserLoginAPIView, UserLogoutAPIView, UserInfoAPIView, UserViewSet
+from .views import LoanPeriodsAPIView
 
 router = DefaultRouter()
 router.register(r'users', UserViewSet, basename='users')
@@ -15,4 +16,6 @@ urlpatterns = [
     path('auth/token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
     path('auth/departments/', DepartmentListAPIView.as_view(), name='departments'),
     path('auth/user/', UserInfoAPIView.as_view(), name='user-info'),
+    path('auth/change-password/', ChangePasswordAPIView.as_view(), name='change-password'),
+    path('auth/loan-periods/', LoanPeriodsAPIView.as_view(), name='loan-periods'),
 ]

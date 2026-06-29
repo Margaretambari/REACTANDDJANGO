@@ -22,6 +22,7 @@ from .serializers import (
 )
 from .permissions import IsLibrarian, IsPatron, IsLibrarianOrReadOnly,  IsHeadLibrarian, IsLibrarianOrHead
 from accounts.models import CustomUser
+from accounts.models import Department
 
 def sync_overdue_fines(user=None):
     
@@ -719,3 +720,33 @@ class NotificationViewSet(viewsets.ReadOnlyModelViewSet):
         """Mark all notifications as read"""
         self.get_queryset().update(is_read=True)
         return Response({'message': 'All notifications marked as read'})
+
+class DepartmentViewSet(viewsets.ViewSet):
+    authentication_classes = [JWTAuthentication]
+
+    def list(self, request):
+        departments = Department.objects.all()
+        data = [{'code': d.code, 'name': d.name} for d in departments]
+        return Response(data)
+
+    def create(self, request):
+        if not (request.user.profile.role == 'LIBRARIAN' and request.user.profile.department is None):
+            return Response({'error': 'Only Library Admins can create departments.'}, status=status.HTTP_403_FORBIDDEN)
+        code = request.data.get('code', '').strip().upper()
+        name = request.data.get('name', '').strip()
+        if not code or not name:
+            return Response({'error': 'Code and name are required.'}, status=status.HTTP_400_BAD_REQUEST)
+        if Department.objects.filter(code=code).exists():
+            return Response({'error': f'Department with code {code} already exists.'}, status=status.HTTP_400_BAD_REQUEST)
+        dept = Department.objects.create(code=code, name=name)
+        return Response({'code': dept.code, 'name': dept.name}, status=status.HTTP_201_CREATED)
+
+    def destroy(self, request, pk=None):
+        if not (request.user.profile.role == 'LIBRARIAN' and request.user.profile.department is None):
+            return Response({'error': 'Only Library Admins can delete departments.'}, status=status.HTTP_403_FORBIDDEN)
+        try:
+            dept = Department.objects.get(code=pk)
+            dept.delete()
+            return Response(status=status.HTTP_204_NO_CONTENT)
+        except Department.DoesNotExist:
+            return Response({'error': 'Department not found.'}, status=status.HTTP_404_NOT_FOUND)

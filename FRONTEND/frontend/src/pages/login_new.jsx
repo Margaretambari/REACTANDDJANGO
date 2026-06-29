@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth.jsx';
 
 function Toast({ message, onClose }) {
@@ -281,6 +281,132 @@ const styles = `
     }
 `;
 
+function ForcePasswordChangeModal({ onSuccess }) {
+    const [form, setForm] = useState({ new_password: '', confirm_password: '' });
+    const [show1, setShow1] = useState(false);
+    const [show2, setShow2] = useState(false);
+    const [error, setError] = useState(null);
+    const [saving, setSaving] = useState(false);
+
+    const getStrength = (pw) => {
+        let score = 0;
+        if (pw.length >= 8) score++;
+        if (/[A-Z]/.test(pw)) score++;
+        if (/[0-9]/.test(pw)) score++;
+        if (/[^A-Za-z0-9]/.test(pw)) score++;
+        return score;
+    };
+
+    const strength = getStrength(form.new_password);
+    const strengthLabel = ['', 'Weak', 'Fair', 'Good', 'Strong'][strength];
+    const strengthColor = ['', '#ef4444', '#f59e0b', '#3b82f6', '#10b981'][strength];
+    
+
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+        setError(null);
+        if (form.new_password !== form.confirm_password) {
+            setError('Passwords do not match.');
+            return;
+        }
+        if (strength < 3) {
+            setError('Password is too weak. Use uppercase, numbers, and 8+ characters.');
+            return;
+        }
+        setSaving(true);
+        try {
+            const { authService } = await import('../services/libraryService');
+            await authService.changePassword(form);
+            onSuccess();
+        } catch (err) {
+            setError(err.response?.data?.new_password?.[0] || err.response?.data?.detail || 'Failed to change password.');
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    return (
+        <div style={{
+            position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.6)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999,
+        }}>
+            <div style={{
+                backgroundColor: 'white', borderRadius: '16px', padding: '36px',
+                width: '420px', boxShadow: '0 24px 60px rgba(0,0,0,0.3)',
+            }}>
+                <div style={{ marginBottom: '24px' }}>
+                    <h2 style={{ margin: '0 0 8px 0', fontSize: '22px', fontWeight: '700', color: '#0f172a' }}>
+                        Set your password
+                    </h2>
+                    <p style={{ margin: 0, fontSize: '14px', color: '#64748b' }}>
+                        This is your first login. Please set a new password to continue.
+                    </p>
+                </div>
+
+                {error && (
+                    <div style={{ backgroundColor: '#fee2e2', borderLeft: '4px solid #ef4444', padding: '10px 14px', borderRadius: '6px', color: '#991b1b', fontSize: '13px', marginBottom: '16px' }}>
+                        {error}
+                    </div>
+                )}
+
+                <form onSubmit={handleSubmit}>
+                    <div style={{ marginBottom: '16px' }}>
+                        <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#374151', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: '7px' }}>
+                            New Password
+                        </label>
+                        <div style={{ position: 'relative' }}>
+                            <input
+                                type={show1 ? 'text' : 'password'}
+                                value={form.new_password}
+                                onChange={e => setForm(f => ({ ...f, new_password: e.target.value }))}
+                                required
+                                style={{ width: '100%', padding: '11px 40px 11px 14px', border: '1.5px solid #e2e8f0', borderRadius: '8px', fontSize: '14px', boxSizing: 'border-box', outline: 'none' }}
+                            />
+                            <span onClick={() => setShow1(p => !p)} style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', cursor: 'pointer', color: '#94a3b8', display: 'flex', alignItems: 'center' }}>
+                                <EyeIcon visible={show1} />
+                            </span>
+                        </div>
+                        {form.new_password && (
+                            <div style={{ marginTop: '6px' }}>
+                                <div style={{ height: '4px', borderRadius: '2px', backgroundColor: '#e2e8f0', overflow: 'hidden' }}>
+                                    <div style={{ height: '100%', width: `${(strength / 4) * 100}%`, backgroundColor: strengthColor, transition: 'all 0.3s' }} />
+                                </div>
+                                <span style={{ fontSize: '11px', color: strengthColor, fontWeight: '600' }}>{strengthLabel}</span>
+                            </div>
+                        )}
+                    </div>
+
+                    <div style={{ marginBottom: '24px' }}>
+                        <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#374151', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: '7px' }}>
+                            Confirm Password
+                        </label>
+                        <div style={{ position: 'relative' }}>
+                            <input
+                                type={show2 ? 'text' : 'password'}
+                                value={form.confirm_password}
+                                onChange={e => setForm(f => ({ ...f, confirm_password: e.target.value }))}
+                                required
+                                style={{ width: '100%', padding: '11px 40px 11px 14px', border: '1.5px solid #e2e8f0', borderRadius: '8px', fontSize: '14px', boxSizing: 'border-box', outline: 'none' }}
+                            />
+                            <span onClick={() => setShow2(p => !p)} style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', cursor: 'pointer', color: '#94a3b8', display: 'flex', alignItems: 'center' }}>
+                                <EyeIcon visible={show2} />
+                            </span>
+                        </div>
+                    </div>
+
+                    <button type="submit" disabled={saving} style={{
+                        width: '100%', padding: '13px', border: 'none', borderRadius: '9px',
+                        background: 'linear-gradient(135deg, #1a3a6b 0%, #2563eb 100%)',
+                        color: 'white', fontSize: '15px', fontWeight: '600', cursor: saving ? 'not-allowed' : 'pointer',
+                        opacity: saving ? 0.7 : 1,
+                    }}>
+                        {saving ? 'Saving...' : 'Set Password & Continue'}
+                    </button>
+                </form>
+            </div>
+        </div>
+    );
+}
 export default function Login() {
     const [formData, setFormData] = useState({ reg_number: '', password: '' });
     const [toast, setToast] = useState(null);
@@ -291,6 +417,8 @@ export default function Login() {
     const handleChange = (e) => {
         setFormData(prev => ({ ...prev, [e.target.name]: e.target.value }));
     };
+    const [showPasswordChange, setShowPasswordChange] = useState(false);
+    const [pendingNavigation, setPendingNavigation] = useState(null);
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -298,12 +426,13 @@ export default function Login() {
         try {
             const userData = await login(formData.reg_number, formData.password);
             const userRole = userData?.role?.toUpperCase();
-            if (userRole === 'LIBRARIAN') {
-                navigate('/librarian/dashboard');
-            } else if (userRole === 'STUDENT' || userRole === 'TEACHER') {
-                navigate('/student/catalog');
+            const destination = userRole === 'LIBRARIAN' ? '/librarian/dashboard' : '/student/catalog';
+
+            if (userData?.must_change_password) {
+                setPendingNavigation(destination);
+                setShowPasswordChange(true);
             } else {
-                navigate('/');
+                navigate(destination);
             }
         } catch (err) {
             const data = err.response?.data;
@@ -391,17 +520,18 @@ export default function Login() {
                                 </button>
                             </form>
 
-                            <div className="lh-divider">or</div>
-
-                            <p className="lh-footer">
-                                No account yet?{' '}
-                                <Link to="/register">Create one</Link>
-                            </p>
+                    
                         </div>
                     </div>
                 </div>
             </div>
             {toast && <Toast message={toast.message} onClose={() => setToast(null)} />}
+                {showPasswordChange && (
+                    <ForcePasswordChangeModal onSuccess={() => {
+                        setShowPasswordChange(false);
+                        navigate(pendingNavigation);
+                    }} />
+                )}
         </>
     );
 }

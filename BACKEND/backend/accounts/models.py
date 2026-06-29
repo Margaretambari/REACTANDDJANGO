@@ -5,7 +5,6 @@ from django.dispatch import receiver
 from django.core.validators import RegexValidator
 
 class Department(models.Model):
-    ALLOWED_CODES = ['CS', 'LW', 'MD', 'BS', 'ED']
 
     name = models.CharField(max_length=100, unique=True)
     code = models.CharField(max_length=20, unique=True)
@@ -77,6 +76,7 @@ class profile(models.Model):
     # max_books is the same for all students regardless of department.
     # loan_period_days is department-specific (longer for dept students).
     max_books = models.PositiveIntegerField(default=3)
+    must_change_password = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -89,9 +89,9 @@ class profile(models.Model):
         - If the user belongs to a department, use that department's loan_period_days.
         - Otherwise fall back to the system default (14 days).
         """
-        if self.department:
-            return self.department.loan_period_days
-        return 14  # default for users with no department match
+        if self.role in ('STUDENT', 'TEACHER'):
+            return LoanPeriodConfig.get_days(self.role)
+        return 14  
 
     def save(self, *args, **kwargs):
         if not self.pk:
@@ -113,3 +113,24 @@ def create_custom_user_profile(sender, instance, created, **kwargs):
             if instance.reg_number:
                 dept = Department.detect_department(instance.reg_number)
             profile.objects.create(user=instance, department=dept)
+
+
+class LoanPeriodConfig(models.Model):
+    ROLE_CHOICES = [
+        ('STUDENT', 'Student'),
+        ('TEACHER', 'Teacher'),
+    ]
+    role = models.CharField(max_length=20, choices=ROLE_CHOICES, unique=True)
+    days = models.PositiveIntegerField(default=14)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Loan Period Config'
+
+    def __str__(self):
+        return f"{self.role}: {self.days} days"
+
+    @classmethod
+    def get_days(cls, role):
+        obj, _ = cls.objects.get_or_create(role=role, defaults={'days': 14 if role == 'STUDENT' else 21})
+        return obj.days

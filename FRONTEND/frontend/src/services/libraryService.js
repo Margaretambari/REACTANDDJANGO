@@ -6,6 +6,7 @@ export const authService = {
     logout: (refreshToken) => apiClient.post('/auth/logout/', { refresh: refreshToken }),
     getUserInfo: () => apiClient.get('/auth/user/'),
     refreshToken: (refreshToken) => apiClient.post('/auth/token/refresh/', { refresh: refreshToken }),
+    changePassword: (data) => apiClient.post('/auth/change-password/', data),
 };
 
 
@@ -92,7 +93,9 @@ export const fineConfigService = {
 };
 
 export const departmentService = {
-    getAll: () => apiClient.get('/auth/departments/'),
+    getAll: () => apiClient.get('/library/departments/'),
+    create: (data) => apiClient.post('/library/departments/', data),
+    delete: (code) => apiClient.delete(`/library/departments/${code}/`),
 };
 
 
@@ -100,14 +103,11 @@ export const userManagementService = {
     getAllUsers: (params = {}) => apiClient.get('/users/', { params }),
     getLibrarians: () => apiClient.get('/users/librarians/'),
     getNonLibrarians: () => apiClient.get('/users/non_librarians/'),
-    
-    // Assign user as librarian for a department
-    assignLibrarian: (userId, departmentCode, role = 'LIBRARIAN') => 
-        apiClient.post('/users/assign_librarian/', {
-            user_id: userId,
-            department_code: departmentCode,
-            role: role
-        }),
-    
+    assignLibrarian: (userId, departmentCode) =>
+        apiClient.post('/users/assign_librarian/', { user_id: userId, department_code: departmentCode }),
+    createUser: (data) => apiClient.post('/users/create_user/', data),        // ← new
+    editUser: (id, data) => apiClient.patch(`/users/${id}/edit_user/`, data), // ← new
+    toggleActive: (id) => apiClient.patch(`/users/${id}/toggle_active/`),     // ← new
+    getUserRecords: (userId) => apiClient.get('/users/user_records/', { params: { user_id: userId } }), // ← new
     getUser: (id) => apiClient.get(`/users/${id}/`),
 };
