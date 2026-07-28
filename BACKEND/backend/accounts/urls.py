@@ -1,12 +1,21 @@
 from django.urls import include, path
-from .views import *
 from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import TokenRefreshView
-from .views import DepartmentListAPIView, UserRegistrationAPIView, UserLoginAPIView, UserLogoutAPIView, UserInfoAPIView, UserViewSet
-from .views import LoanPeriodsAPIView
+from .views import (
+    DepartmentListAPIView,
+    UserRegistrationAPIView,
+    UserLoginAPIView,
+    UserLogoutAPIView,
+    UserInfoAPIView,
+    UserViewSet,
+    LoanPeriodsAPIView,
+    ChangePasswordAPIView,
+    RoleViewSet,
+)
 
 router = DefaultRouter()
 router.register(r'users', UserViewSet, basename='users')
+router.register(r'roles', RoleViewSet, basename='roles')
 
 urlpatterns = [
     path('', include(router.urls)),

@@ -363,6 +363,8 @@ export const StatsCard = ({ title, value, icon = '', delta }) => {
                 position: 'relative',
                 overflow: 'hidden',
                 boxShadow: '0 4px 20px rgba(102, 126, 234, 0.25)',
+                border: '2px solid transparent',
+                boxSizing: 'border-box',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '16px',
@@ -372,22 +374,27 @@ export const StatsCard = ({ title, value, icon = '', delta }) => {
             onMouseEnter={(e) => {
                 e.currentTarget.style.transform = 'translateY(-3px)';
                 e.currentTarget.style.boxShadow = '0 8px 30px rgba(102, 126, 234, 0.35)';
+                e.currentTarget.style.borderColor = '#3b82f6';
             }}
             onMouseLeave={(e) => {
                 e.currentTarget.style.transform = 'translateY(0)';
                 e.currentTarget.style.boxShadow = '0 4px 20px rgba(102, 126, 234, 0.25)';
+                e.currentTarget.style.borderColor = 'transparent';
+
             }}
         >
             <div
                 style={{
                     fontSize: '28px',
                     lineHeight: 1,
-                    background: 'rgba(255,255,255,0.15)',
+                    
                     padding: '10px',
                     borderRadius: '12px',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
+                    background: '#e8f0fe',
+                    color: '#1a73e8',
                 }}
             >
                 {icon}

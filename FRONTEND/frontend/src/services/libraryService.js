@@ -50,6 +50,8 @@ export const loanService = {
     getOverdueLoans: () => apiClient.get('/library/loans/overdue/'),
     checkout: (bookCopyId) => apiClient.post('/library/loans/checkout/', { book_copy_id: bookCopyId }),
     returnBook: (loanId) => apiClient.post(`/library/loans/${loanId}/return_book/`),
+    initiateMpesaStk: (loanId, phone, amount) => apiClient.post('/library/mpesa/initiate/', { loan_id: loanId, phone, amount }),
+    getMpesaStatus: (checkoutRequestId) => apiClient.get(`/library/mpesa/status/${checkoutRequestId}/`),
 };
 
 
@@ -105,9 +107,23 @@ export const userManagementService = {
     getNonLibrarians: () => apiClient.get('/users/non_librarians/'),
     assignLibrarian: (userId, departmentCode) =>
         apiClient.post('/users/assign_librarian/', { user_id: userId, department_code: departmentCode }),
-    createUser: (data) => apiClient.post('/users/create_user/', data),        // ← new
-    editUser: (id, data) => apiClient.patch(`/users/${id}/edit_user/`, data), // ← new
-    toggleActive: (id) => apiClient.patch(`/users/${id}/toggle_active/`),     // ← new
-    getUserRecords: (userId) => apiClient.get('/users/user_records/', { params: { user_id: userId } }), // ← new
+    createUser: (data) => apiClient.post('/users/create_user/', data),  
+    editUser: (id, data) => apiClient.patch(`/users/${id}/edit_user/`, data),
+    toggleActive: (id) => apiClient.patch(`/users/${id}/toggle_active/`),     
+    getUserRecords: (userId) => apiClient.get('/users/user_records/', { params: { user_id: userId } }), 
     getUser: (id) => apiClient.get(`/users/${id}/`),
+    assignTitle: (userId, titleId) => apiClient.patch(`/users/${userId}/assign_title/`, { custom_title_id: titleId }),
+};
+
+export const roleTitleService = {
+    getAll: () => apiClient.get('/role-titles/'),
+    create: (name) => apiClient.post('/role-titles/', { name }),
+    delete: (id) => apiClient.delete(`/role-titles/${id}/`),
+};
+
+export const roleService = {
+    getAll: () => apiClient.get('/roles/'),
+    create: (data) => apiClient.post('/roles/', data),
+    update: (id, data) => apiClient.patch(`/roles/${id}/`, data),
+    delete: (id) => apiClient.delete(`/roles/${id}/`),
 };

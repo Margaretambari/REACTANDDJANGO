@@ -6,7 +6,7 @@ const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
     const [user, setUser] = useState(null);
-    const [loading, setLoading] = useState(true); // Start with loading true
+    const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
 
     const hasValidTokens = checkIsAuthenticated();
@@ -38,7 +38,7 @@ export const AuthProvider = ({ children }) => {
             setLoading(false);
         };
         loadUser();
-    }, []);
+    }, [getCurrentUser]);
     
 
     const login = useCallback(async (reg_number, password) => {
@@ -115,9 +115,23 @@ export const AuthProvider = ({ children }) => {
             setLoading(false);
         }
     }, []);
+    const normalizePermission = useCallback((value) => {
+        return [true, 'true', 'True', 'TRUE', 1, '1'].includes(value);
+    }, []);
 
+    const hasPermission = useCallback((permission) => {
+        if (!user) return false;
+        if (user.is_superuser) return true;
+        return normalizePermission(user.permissions?.[permission]);
+    }, [normalizePermission, user]);
+
+    const hasAnyPermission = useCallback((permissions) => {
+        if (!user) return false;
+        if (user.is_superuser) return true;
+        return permissions.some(p => normalizePermission(user.permissions?.[p]));
+    }, [normalizePermission, user]);
     return (
-        <AuthContext.Provider value={{ user, isAuthenticated, loading, error, login, logout, register, getCurrentUser }}>
+        <AuthContext.Provider value={{ user, isAuthenticated, loading, error, login, logout, register, getCurrentUser, hasPermission, hasAnyPermission }}>
             {children}
         </AuthContext.Provider>
     );

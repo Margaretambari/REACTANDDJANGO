@@ -1,88 +1,88 @@
 from rest_framework.permissions import BasePermission, IsAuthenticated
 
+def get_profile(user):
+    return getattr(user, 'profile', None)
 
+
+def get_role(user):
+    p = get_profile(user)
+    return getattr(p, 'role_fk', None) if p else None
 class IsLibrarian(IsAuthenticated):
-    """Only librarians can access"""
     def has_permission(self, request, view):
-        return (
-            super().has_permission(request, view) and
-            request.user.profile.role == 'LIBRARIAN'
-        )
+        if not super().has_permission(request, view):
+            return False
+        role = get_role(request.user)
+        return bool(role and role.can_manage_books)
 
 
 class IsTeacher(IsAuthenticated):
-    """Only teachers can access"""
-    def has_permission(self, request, view):
-        return (
-            super().has_permission(request, view) and
-            request.user.profile.role == 'TEACHER'
-        )
+   def has_permission(self, request, view):
+        if not super().has_permission(request, view):
+            return False
+        p = get_profile(request.user)
+        return bool(p and p.role == 'TEACHER')
 
 
 class IsStudent(IsAuthenticated):
-    """Only students can access"""
     def has_permission(self, request, view):
-        return (
-            super().has_permission(request, view) and
-            request.user.profile.role == 'STUDENT'
-        )
+        if not super().has_permission(request, view):
+            return False
+        p = get_profile(request.user)
+        return bool(p and p.role == 'STUDENT')
 
 
 class IsPatron(IsAuthenticated):
-    """Student or Teacher can access (as patron)"""
-    def has_permission(self, request, view):
-        return (
-            super().has_permission(request, view) and
-            request.user.profile.role in ['STUDENT', 'TEACHER']
-        )
+     def has_permission(self, request, view):
+        if not super().has_permission(request, view):
+            return False
+        role = get_role(request.user)
+        return bool(role and role.can_borrow_books)
 
 
 class IsLibrarianOrReadOnly(IsAuthenticated):
-    """Librarians can do everything, others can only read"""
     def has_permission(self, request, view):
-        return super().has_permission(request, view)
+        if not super().has_permission(request, view):
+            return False
+        return True
 
     def has_object_permission(self, request, view, obj):
         if request.method in ['GET', 'HEAD', 'OPTIONS']:
             return True
-        return request.user.profile.role == 'LIBRARIAN'
+        role = get_role(request.user)
+        return bool(role and role.can_manage_books)
 
 
 class IsHeadLibrarian(BasePermission):
-    """Only Head Librarian (no department assigned) can access"""
-    def has_permission(self, request, view):
-        return (
-            request.user.is_authenticated and
-            request.user.profile.role == 'LIBRARIAN' and
-            request.user.profile.department is None
-        )
-
-class IsDepartmentLibrarian(BasePermission):
-    """Department Librarian (has department assigned)"""
-    def has_permission(self, request, view):
-        return (
-            request.user.is_authenticated and
-            request.user.profile.role == 'LIBRARIAN' and
-            request.user.profile.department is not None
-        )
-
-class IsLibrarianOrHead(BasePermission):
-    """Allows access to both Head and Department Librarians"""
-    def has_permission(self, request, view):
-        return (
-            request.user.is_authenticated and
-            request.user.profile.role == 'LIBRARIAN'
-        )
-
-class IsHeadLibrarianOrReadOnly(BasePermission):
-    """Head Librarian has full access, Department Librarians can only read"""
     def has_permission(self, request, view):
         if not request.user.is_authenticated:
             return False
-        if request.user.profile.role != 'LIBRARIAN':
+        role = get_role(request.user)
+        return bool(role and role.is_admin_level)
+
+class IsDepartmentLibrarian(BasePermission):
+    def has_permission(self, request, view):
+        if not request.user.is_authenticated:
             return False
-        # Head Librarian (no department) can do everything
-        if request.user.profile.department is None:
+        p = get_profile(request.user)
+        role = get_role(request.user)
+        return bool(p and role and role.can_manage_books and p.department is not None)
+
+class IsLibrarianOrHead(BasePermission):
+    def has_permission(self, request, view):
+        if not request.user.is_authenticated:
+            return False
+        role = get_role(request.user)
+        return bool(role and role.can_manage_loans)
+
+class IsHeadLibrarianOrReadOnly(BasePermission):
+    def has_permission(self, request, view):
+        if not request.user.is_authenticated:
+            return False
+        role = get_role(request.user)
+        if not role:
+            return False
+        if role.is_admin_level:
             return True
-        # Department Librarian can only read (GET)
-        return request.method in ['GET', 'HEAD', 'OPTIONS']
+        if role.can_manage_books:
+            return request.method in ['GET', 'HEAD', 'OPTIONS']
+        return False

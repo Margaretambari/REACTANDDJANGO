@@ -1,12 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../hooks/useAuth';
-import { userManagementService, departmentService } from '../services/libraryService';
 import { Navigate } from 'react-router-dom';
 import { Users, UserPlus, UserCheck, Crown, CheckCircle} from 'lucide-react';
 import { LoadingSpinner, AlertBox, StatsCard } from '../components/SharedComponents';
+import { userManagementService, departmentService, roleService } from '../services/libraryService';
 
 // ── Create User Modal ──────────────────────────────────────────────
-const CreateUserModal = ({ departments, onClose, onCreated }) => {
+const CreateUserModal = ({ departments, roles = [], onClose, onCreated }) => {
     const [form, setForm] = useState({ first_name: '', last_name: '', email: '', username: '', reg_number: '', role: 'STUDENT', department_code: '' });
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState(null);
@@ -37,9 +37,6 @@ const CreateUserModal = ({ departments, onClose, onCreated }) => {
             setSaving(false);
         }
     };
-
-
-   
 
     if (createdInfo) return (
         <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
@@ -130,9 +127,9 @@ const CreateUserModal = ({ departments, onClose, onCreated }) => {
                             <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#374151', marginBottom: '5px' }}>Role</label>
                             <select value={form.role} onChange={e => setForm(f => ({ ...f, role: e.target.value }))}
                                 style={{ width: '100%', padding: '9px 12px', border: '1px solid #d1d5db', borderRadius: '6px', fontSize: '14px', boxSizing: 'border-box' }}>
-                                <option value="STUDENT">Student</option>
-                                <option value="TEACHER">Teacher</option>
-                                <option value="LIBRARIAN">Librarian</option>
+                                {(roles || []).map(r => (
+                                    <option key={r.code} value={r.code}>{r.name}</option>
+                                ))}
                             </select>
                         </div>
                         <div>
@@ -140,7 +137,9 @@ const CreateUserModal = ({ departments, onClose, onCreated }) => {
                             <select value={form.department_code} onChange={e => setForm(f => ({ ...f, department_code: e.target.value }))}
                                 style={{ width: '100%', padding: '9px 12px', border: '1px solid #d1d5db', borderRadius: '6px', fontSize: '14px', boxSizing: 'border-box' }}>
                                 <option value="">None / General</option>
-                                {departments.map(d => <option key={d.code} value={d.code}>{d.name} ({d.code})</option>)}
+                                {(departments || []).map(d => (
+                                    <option key={d.code} value={d.code}>{d.name} ({d.code})</option>
+                                ))}
                             </select>
                         </div>
                     </div>
@@ -157,7 +156,7 @@ const CreateUserModal = ({ departments, onClose, onCreated }) => {
 };
 
 // ── Edit User Modal ────────────────────────────────────────────────
-const EditUserModal = ({ user: targetUser, departments, onClose, onSaved }) => {
+const EditUserModal = ({ user: targetUser, departments, roles = [], onClose, onSaved }) => {
     const [form, setForm] = useState({
         first_name: targetUser.first_name || '',
         last_name: targetUser.last_name || '',
@@ -168,6 +167,8 @@ const EditUserModal = ({ user: targetUser, departments, onClose, onSaved }) => {
     });
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState(null);
+
+    const roleOptions = roles.filter(r => !r.is_admin_level || r.code === targetUser.role);
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -189,7 +190,7 @@ const EditUserModal = ({ user: targetUser, departments, onClose, onSaved }) => {
         <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }} onClick={onClose}>
             <div style={{ backgroundColor: 'white', borderRadius: '16px', padding: '28px', width: '480px', maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-                    <h2 style={{ margin: 0, fontSize: '20px', fontWeight: '700', color: '#0f172a' }}>Edit User</h2>
+                    <h2 style={{ margin: 0, fontSize: '20px', fontWeight: '700', color: '#111827' }}>Edit User</h2>
                     <button onClick={onClose} style={{ background: 'none', border: 'none', fontSize: '22px', cursor: 'pointer', color: '#6b7280' }}>✕</button>
                 </div>
                 {error && <div style={{ backgroundColor: '#fee2e2', border: '1px solid #fca5a5', borderRadius: '8px', padding: '10px 14px', color: '#991b1b', fontSize: '13px', marginBottom: '16px' }}>{error}</div>}
@@ -211,9 +212,9 @@ const EditUserModal = ({ user: targetUser, departments, onClose, onSaved }) => {
                             <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#374151', marginBottom: '5px' }}>Role</label>
                             <select value={form.role} onChange={e => setForm(f => ({ ...f, role: e.target.value }))}
                                 style={{ width: '100%', padding: '9px 12px', border: '1px solid #d1d5db', borderRadius: '6px', fontSize: '14px', boxSizing: 'border-box' }}>
-                                <option value="STUDENT">Student</option>
-                                <option value="TEACHER">Teacher</option>
-                                <option value="LIBRARIAN">Librarian</option>
+                                {(roleOptions || []).map(r => (
+                                    <option key={r.code} value={r.code}>{r.name}</option>
+                                ))}
                             </select>
                         </div>
                         <div>
@@ -221,12 +222,14 @@ const EditUserModal = ({ user: targetUser, departments, onClose, onSaved }) => {
                             <select value={form.department_code} onChange={e => setForm(f => ({ ...f, department_code: e.target.value }))}
                                 style={{ width: '100%', padding: '9px 12px', border: '1px solid #d1d5db', borderRadius: '6px', fontSize: '14px', boxSizing: 'border-box' }}>
                                 <option value="">None / General</option>
-                                {departments.map(d => <option key={d.code} value={d.code}>{d.name} ({d.code})</option>)}
+                                {(departments || []).map(d => (
+                                    <option key={d.code} value={d.code}>{d.name} ({d.code})</option>
+                                ))}
                             </select>
                         </div>
                     </div>
                     <div style={{ display: 'flex', gap: '12px', marginTop: '20px', justifyContent: 'flex-end' }}>
-                        <button type="button" onClick={onClose} style={{ padding: '9px 20px', border: '1px solid #d1d5db', borderRadius: '6px', background: 'white', cursor: 'pointer', fontSize: '14px', color: '#0f172a' }}>Cancel</button>
+                        <button type="button" onClick={onClose} style={{ padding: '9px 20px', border: '1px solid #d1d5db', borderRadius: '6px', background: 'white', cursor: 'pointer', fontSize: '14px', color: '#374151' }}>Cancel</button>
                         <button type="submit" disabled={saving} style={{ padding: '9px 20px', backgroundColor: saving ? '#9ca3af' : '#3b82f6', color: 'white', border: 'none', borderRadius: '6px', fontWeight: '600', cursor: saving ? 'not-allowed' : 'pointer', fontSize: '14px' }}>
                             {saving ? 'Saving...' : 'Save Changes'}
                         </button>
@@ -236,7 +239,6 @@ const EditUserModal = ({ user: targetUser, departments, onClose, onSaved }) => {
         </div>
     );
 };
-
 // ── User Records Modal ─────────────────────────────────────────────
 const UserRecordsModal = ({ userId, onClose }) => {
     const [records, setRecords] = useState(null);
@@ -348,7 +350,7 @@ const UserRecordsModal = ({ userId, onClose }) => {
 };
 
 export const UserManagement = () => {
-    const { user, isAuthenticated } = useAuth();
+    const {isAuthenticated, hasPermission } = useAuth();
     const [allUsers, setAllUsers] = useState([]);
     const [departments, setDepartments] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -360,18 +362,24 @@ export const UserManagement = () => {
     const [togglingId, setTogglingId] = useState(null);
     const [searchTerm, setSearchTerm] = useState('');
     const [openMenuId, setOpenMenuId] = useState(null);
+    const [roles, setRoles] = useState([]);
 
-    const isHeadLibrarian = user?.role === 'LIBRARIAN' && !user?.department;
+    const canManageUsers = hasPermission('can_manage_users');
 
     const loadData = useCallback(async () => {
         setLoading(true);
         try {
-            const [usersRes, deptsRes] = await Promise.all([
+            const [usersRes, deptsRes, rolesRes] = await Promise.all([
                 userManagementService.getAllUsers(),
                 departmentService.getAll(),
+                roleService.getAll(),
             ]);
-            setAllUsers(usersRes.data.results || usersRes.data || []);
-            setDepartments(deptsRes.data.results || deptsRes.data || []);
+            const users = usersRes.data.results || usersRes.data || [];
+            const depts = deptsRes.data.results || deptsRes.data || [];
+            const rolesData = rolesRes.data.results || rolesRes.data || [];
+            setAllUsers(users);
+            setDepartments(depts);
+            setRoles(rolesData);
         } catch (err) {
             setError('Failed to load data: ' + err.message);
         } finally {
@@ -379,7 +387,12 @@ export const UserManagement = () => {
         }
     }, []);
 
-    useEffect(() => { if (isHeadLibrarian) loadData(); }, [isHeadLibrarian, loadData]);
+    useEffect(() => {
+        if (canManageUsers) {
+            loadData();
+        }
+    }, [canManageUsers, loadData]);
+
     useEffect(() => {
         const handleClickOutside = () => setOpenMenuId(null);
         document.addEventListener('click', handleClickOutside);
@@ -401,7 +414,7 @@ export const UserManagement = () => {
     };
 
     if (!isAuthenticated) return <Navigate to="/login" />;
-    if (!isHeadLibrarian) return <Navigate to="/librarian/dashboard" />;
+    if (!canManageUsers) return <Navigate to="/librarian/dashboard" />;
     if (loading) return <LoadingSpinner fullScreen />;
 
     const filtered = allUsers.filter(u =>
@@ -436,10 +449,10 @@ export const UserManagement = () => {
             {success && <AlertBox type="success" message={success} />}
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '16px', marginBottom: '28px' }}>
-                <StatsCard title="Total Users" value={allUsers.length} icon={<Users size={28} color="black" />} />
-                <StatsCard title="Librarians" value={allUsers.filter(u => u.role === 'LIBRARIAN').length} icon={<UserCheck size={28} color="black" />} />
-                <StatsCard title="Students" value={allUsers.filter(u => u.role === 'STUDENT').length} icon={<UserPlus size={28} color="black" />} />
-                <StatsCard title="Teachers" value={allUsers.filter(u => u.role === 'TEACHER').length} icon={<Crown size={28} color="black" />} />
+                <StatsCard title="Total Users" value={allUsers.length} icon={<Users size={28} color="#1a73e8" />} />
+                <StatsCard title="Librarians" value={allUsers.filter(u => u.role === 'LIBRARIAN').length} icon={<UserCheck size={28} color="#1a73e8" />} />
+                <StatsCard title="Students" value={allUsers.filter(u => u.role === 'STUDENT').length} icon={<UserPlus size={28} color="#1a73e8" />} />
+                <StatsCard title="Teachers" value={allUsers.filter(u => u.role === 'TEACHER').length} icon={<Crown size={28} color="#1a73e8" />} />
             </div>
 
  
@@ -475,6 +488,11 @@ export const UserManagement = () => {
                                     <td style={{ padding: '12px 16px', fontSize: '13px', color: '#64748b' }}>{u.reg_number || '—'}</td>
                                     <td style={{ padding: '12px 16px' }}>
                                         <span style={{ backgroundColor: rc.bg, color: rc.color, padding: '3px 10px', borderRadius: '10px', fontSize: '12px', fontWeight: '600' }}>{u.role === 'LIBRARIAN' && !u.department_code ? 'ADMIN' : u.role}</span>
+                                        {u.custom_title && (
+                                            <span style={{ marginLeft: '6px', backgroundColor: '#ede9fe', color: '#6d28d9', padding: '3px 10px', borderRadius: '10px', fontSize: '11px', fontWeight: '600' }}>
+                                                {u.custom_title}
+                                            </span>
+                                        )}
                                     </td>
                                     <td style={{ padding: '12px 16px', fontSize: '13px', color: '#64748b' }}>{u.department_name || '—'}</td>
                                     <td style={{ padding: '12px 16px' }}>
@@ -537,8 +555,8 @@ export const UserManagement = () => {
             </div>
 
             {/* Modals */}
-            {showCreateModal && <CreateUserModal departments={departments} onClose={() => setShowCreateModal(false)} onCreated={loadData} />}
-            {editingUser && <EditUserModal user={editingUser} departments={departments} onClose={() => setEditingUser(null)} onSaved={loadData} />}
+            {showCreateModal && <CreateUserModal departments={departments} roles={roles.filter(r => !r.is_admin_level)} onClose={() => setShowCreateModal(false)} onCreated={loadData} />}
+            {editingUser && <EditUserModal user={editingUser} departments={departments} roles={roles} onClose={() => setEditingUser(null)} onSaved={loadData} />}
             {viewingRecordsId && <UserRecordsModal userId={viewingRecordsId} onClose={() => setViewingRecordsId(null)} />}
         </div>
     );

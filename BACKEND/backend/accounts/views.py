@@ -1,17 +1,23 @@
+from django.db.models import Q
 from rest_framework.generics import GenericAPIView, RetrieveAPIView, ListAPIView
 from rest_framework.response import Response
 from rest_framework.decorators import action
 from rest_framework.viewsets import ModelViewSet
-from rest_framework import status
+from rest_framework import status, viewsets
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework.views import APIView
+from .models import CustomRoleTitle
+from .serializers import CustomRoleTitleSerializer
+from .serializers import RoleSerializer
+from accounts.models import Role as RoleModel
 
-from .models import CustomUser, Department, profile
+from .models import CustomUser, Department, profile, Role
 from .serializers import (
     CustomUserSerializer, UserRegistrationSerializer, UserLoginSerializer,
-    DepartmentSerializer, AdminCreateUserSerializer, ChangePasswordSerializer
+    DepartmentSerializer, AdminCreateUserSerializer, ChangePasswordSerializer,
+    UserManagementSerializer
 )
 
 
@@ -22,7 +28,25 @@ def _log(user, action, description):
         ActivityLog.objects.create(user=user, action=action, description=description)
     except Exception:
         pass
+def has_permission(user, codename):
+    """Check if user has a specific permission"""
+    if not user or not user.is_authenticated:
+        return False
+    if user.is_superuser:
+        return True
+    if not user.role:
+        return False
+    return user.role.permissions.filter(codename=codename).exists()
 
+def has_any_permission(user, permission_codenames):
+    """Check if user has any of the listed permissions"""
+    if not user or not user.is_authenticated:
+        return False
+    if user.is_superuser:
+        return True
+    if not user.role:
+        return False
+    return user.role.permissions.filter(codename__in=permission_codenames).exists()
 
 class UserViewSet(ModelViewSet):
     permission_classes = [IsAuthenticated]
@@ -33,7 +57,7 @@ class UserViewSet(ModelViewSet):
     # ── existing: assign_librarian
     @action(detail=False, methods=['post'])
     def assign_librarian(self, request):
-        if not (request.user.profile.role == 'LIBRARIAN' and request.user.profile.department is None):
+        if not (request.user.profile.role_fk and request.user.profile.role_fk.is_admin_level):
             return Response({'error': 'Only Library Admin can assign roles.'}, status=403)
         user_id = request.data.get('user_id')
         department_code = request.data.get('department_code')
@@ -48,28 +72,32 @@ class UserViewSet(ModelViewSet):
             dept = Department.objects.get(code=department_code)
         except Department.DoesNotExist:
             return Response({'error': f'Department {department_code} not found.'}, status=404)
-        u.profile.role = role
+        
+        from accounts.models import Role as RoleModel
+        role_obj = RoleModel.objects.filter(code=role).first()
+        if role_obj:
+            u.profile.role_fk = role_obj
         u.profile.department = dept
         u.profile.save()
         return Response({'message': f'{u.email} assigned as {role} for {dept.name}.', 'user': CustomUserSerializer(u).data})
 
     @action(detail=False, methods=['get'])
     def librarians(self, request):
-        if not (request.user.profile.role == 'LIBRARIAN' and request.user.profile.department is None):
+        if not (request.user.profile.role_fk and request.user.profile.role_fk.is_admin_level):
             return Response({'error': 'Only Library Admin.'}, status=403)
-        qs = CustomUser.objects.filter(profile__role='LIBRARIAN')
+        qs = CustomUser.objects.filter(profile__role_fk__code='LIBRARIAN')
         return Response(self.get_serializer(qs, many=True).data)
 
     @action(detail=False, methods=['get'])
     def non_librarians(self, request):
-        if not (request.user.profile.role == 'LIBRARIAN' and request.user.profile.department is None):
+        if not (request.user.profile.role_fk and request.user.profile.role_fk.is_admin_level):
             return Response({'error': 'Only Library Admin.'}, status=403)
-        qs = CustomUser.objects.exclude(profile__role='LIBRARIAN')
+        qs = CustomUser.objects.exclude(profile__role_fk__code='LIBRARIAN')
         return Response(self.get_serializer(qs, many=True).data)
 
     @action(detail=False, methods=['post'])
     def create_user(self, request):
-        if not (request.user.profile.role == 'LIBRARIAN' and request.user.profile.department is None):
+        if not (request.user.profile.role_fk and request.user.profile.role_fk.is_admin_level):
             return Response({'error': 'Only Library Admin can create users.'}, status=403)
         serializer = AdminCreateUserSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -83,7 +111,7 @@ class UserViewSet(ModelViewSet):
 
     @action(detail=True, methods=['patch'])
     def edit_user(self, request, pk=None):
-        if not (request.user.profile.role == 'LIBRARIAN' and request.user.profile.department is None):
+        if not (request.user.profile.role_fk and request.user.profile.role_fk.is_admin_level):
             return Response({'error': 'Only Library Admin can edit users.'}, status=403)
         try:
             u = CustomUser.objects.get(pk=pk)
@@ -95,7 +123,11 @@ class UserViewSet(ModelViewSet):
         u.save()
         prof = u.profile
         if 'role' in request.data:
-            prof.role = request.data['role']
+            from accounts.models import Role as RoleModel
+            role_obj = RoleModel.objects.filter(code=request.data['role']).first()
+            if role_obj:
+                prof.role_fk = role_obj
+
         if 'department_code' in request.data:
             code = request.data['department_code']
             if code:
@@ -111,7 +143,7 @@ class UserViewSet(ModelViewSet):
 
     @action(detail=True, methods=['patch'])
     def toggle_active(self, request, pk=None):
-        if not (request.user.profile.role == 'LIBRARIAN' and request.user.profile.department is None):
+        if not (request.user.profile.role_fk and request.user.profile.role_fk.is_admin_level):
             return Response({'error': 'Only Library Admin can do this.'}, status=403)
         try:
             u = CustomUser.objects.get(pk=pk)
@@ -122,6 +154,26 @@ class UserViewSet(ModelViewSet):
         verb = 'activated' if u.is_active else 'deactivated'
         _log(request.user, 'USER_UPDATED', f'User {u.email} was {verb} by admin.')
         return Response({'is_active': u.is_active, 'message': f'User {verb}.'})
+
+    @action(detail=True, methods=['patch'])
+    def assign_title(self, request, pk=None):
+        if not (request.user.profile.role_fk and request.user.profile.role_fk.is_admin_level):
+            return Response({'error': 'Only Library Admin can assign titles.'}, status=403)
+        try:
+            u = CustomUser.objects.get(pk=pk)
+        except CustomUser.DoesNotExist:
+            return Response({'error': 'User not found.'}, status=404)
+        title_id = request.data.get('custom_title_id')
+        if title_id:
+            try:
+                u.profile.custom_title = CustomRoleTitle.objects.get(id=title_id)
+            except CustomRoleTitle.DoesNotExist:
+                return Response({'error': 'Title not found.'}, status=404)
+        else:
+            u.profile.custom_title = None
+        u.profile.save()
+        _log(request.user, 'USER_UPDATED', f'Title updated for {u.email}.')
+        return Response(CustomUserSerializer(u).data)
 
     @action(detail=False, methods=['get'])
     def user_records(self, request):
@@ -191,13 +243,16 @@ class UserLogoutAPIView(GenericAPIView):
     authentication_classes = [JWTAuthentication]
 
     def post(self, request, *args, **kwargs):
-        _log(request.user, 'LOGOUT', f'{request.user.email} logged out.')
+        try:
+            _log(request.user, 'LOGOUT', f'{request.user.email} logged out.')
+        except Exception:
+            pass
         try:
             token = RefreshToken(request.data["refresh"])
             token.blacklist()
-            return Response(status=205)
         except Exception:
-            return Response(status=400)
+            pass
+        return Response(status=205)
 
 
 class UserInfoAPIView(RetrieveAPIView):
@@ -241,7 +296,7 @@ class LoanPeriodsAPIView(APIView):
         return Response({'STUDENT': student, 'TEACHER': teacher})
 
     def patch(self, request):
-        if not (request.user.profile.role == 'LIBRARIAN' and request.user.profile.department is None):
+        if not (request.user.profile.role_fk and request.user.profile.role_fk.is_admin_level):
             return Response({'error': 'Only Library Admin can update loan periods.'}, status=403)
         from .models import LoanPeriodConfig
         updated = {}
@@ -257,3 +312,253 @@ class LoanPeriodsAPIView(APIView):
                 updated[role] = obj.days
         _log(request.user, 'USER_UPDATED', f'Loan periods updated: {updated}')
         return Response({'message': 'Loan periods saved successfully.', **updated})
+    
+class CustomRoleTitleViewSet(ModelViewSet):
+    permission_classes = [IsAuthenticated]
+    authentication_classes = [JWTAuthentication]
+    serializer_class = CustomRoleTitleSerializer
+    queryset = CustomRoleTitle.objects.all()
+
+    def _is_admin(self, user):
+        return user.profile.role == 'LIBRARIAN' and user.profile.department is None
+
+    def create(self, request, *args, **kwargs):
+        if not self._is_admin(request.user):
+            return Response({'error': 'Only Library Admin can create titles.'}, status=403)
+        return super().create(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        if not self._is_admin(request.user):
+            return Response({'error': 'Only Library Admin can delete titles.'}, status=403)
+        return super().destroy(request, *args, **kwargs)
+    
+class RoleViewSet(ModelViewSet):
+    permission_classes = [IsAuthenticated]
+    authentication_classes = [JWTAuthentication]
+    serializer_class = RoleSerializer
+    queryset = RoleModel.objects.all()
+
+    def destroy(self, request, *args, **kwargs):
+        role = self.get_object()
+        if role.is_system:
+            return Response({'error': 'System roles cannot be deleted.'}, status=403)
+        return super().destroy(request, *args, **kwargs)
+
+    def perform_update(self, serializer):
+        instance = self.get_object()
+        if instance.is_system and 'code' in self.request.data:
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError({'code': 'Cannot change the code of a system role.'})
+        serializer.save()
+
+
+class UserManagementViewSet(viewsets.ViewSet):
+    """Viewset for managing users (librarians only)"""
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsAuthenticated]
+    
+    def get_permissions(self):
+        if self.action in ['list', 'create', 'update', 'partial_update', 'destroy']:
+            return [IsAuthenticated(), lambda r: has_permission(r.user, 'can_manage_users')]
+        return [IsAuthenticated()]
+    
+    def list(self, request):
+        """List all users"""
+        if not has_permission(request.user, 'can_manage_users'):
+            return Response(
+                {'error': 'Permission denied'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        users = CustomUser.objects.all().order_by('-date_joined')
+        
+        # Filter by search query
+        search = request.query_params.get('search', '')
+        if search:
+            users = users.filter(
+                Q(email__icontains=search) | 
+                Q(username__icontains=search) |
+                Q(first_name__icontains=search) |
+                Q(last_name__icontains=search)
+            )
+        
+        # Filter by role
+        role = request.query_params.get('role', '')
+        if role:
+            users = users.filter(role__name=role)
+        
+        serializer = CustomUserSerializer(users, many=True)
+        return Response(serializer.data)
+    
+    def retrieve(self, request, pk=None):
+        """Get a specific user"""
+        if not has_permission(request.user, 'can_manage_users'):
+            return Response(
+                {'error': 'Permission denied'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        try:
+            user = CustomUser.objects.get(id=pk)
+            serializer = CustomUserSerializer(user)
+            return Response(serializer.data)
+        except CustomUser.DoesNotExist:
+            return Response(
+                {'error': 'User not found'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+    
+    def create(self, request):
+        """Create a new user (librarian only)"""
+        if not has_permission(request.user, 'can_manage_users'):
+            return Response(
+                {'error': 'Permission denied'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        serializer = UserManagementSerializer(data=request.data)
+        if serializer.is_valid():
+            user = serializer.save()
+            return Response(CustomUserSerializer(user).data, status=status.HTTP_201_CREATED)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    
+    def update(self, request, pk=None):
+        """Update a user"""
+        if not has_permission(request.user, 'can_manage_users'):
+            return Response(
+                {'error': 'Permission denied'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        try:
+            user = CustomUser.objects.get(id=pk)
+            serializer = CustomUserSerializer(user, data=request.data, partial=True)
+            if serializer.is_valid():
+                serializer.save()
+                return Response(serializer.data)
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        except CustomUser.DoesNotExist:
+            return Response(
+                {'error': 'User not found'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+    
+    def destroy(self, request, pk=None):
+        """Delete a user"""
+        if not has_permission(request.user, 'can_manage_users'):
+            return Response(
+                {'error': 'Permission denied'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        try:
+            user = CustomUser.objects.get(id=pk)
+            # Prevent deleting yourself
+            if user.id == request.user.id:
+                return Response(
+                    {'error': 'You cannot delete your own account'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            user.delete()
+            return Response(
+                {'message': 'User deleted successfully'},
+                status=status.HTTP_204_NO_CONTENT
+            )
+        except CustomUser.DoesNotExist:
+            return Response(
+                {'error': 'User not found'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+    
+    @action(detail=True, methods=['post'])
+    def assign_role(self, request, pk=None):
+        """Assign a role to a user"""
+        if not has_permission(request.user, 'can_manage_users'):
+            return Response(
+                {'error': 'Permission denied'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        try:
+            user = CustomUser.objects.get(id=pk)
+            role_id = request.data.get('role_id')
+            
+            if not role_id:
+                return Response(
+                    {'error': 'role_id is required'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            
+            try:
+                role = Role.objects.get(id=role_id)
+            except Role.DoesNotExist:
+                return Response(
+                    {'error': 'Role not found'},
+                    status=status.HTTP_404_NOT_FOUND
+                )
+            
+            user.role = role
+            user.save()
+            
+            return Response({
+                'message': f'Role {role.name} assigned to {user.email}',
+                'user': CustomUserSerializer(user).data
+            })
+        except CustomUser.DoesNotExist:
+            return Response(
+                {'error': 'User not found'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+    
+    @action(detail=True, methods=['post'])
+    def toggle_active(self, request, pk=None):
+        """Toggle user active status"""
+        if not has_permission(request.user, 'can_manage_users'):
+            return Response(
+                {'error': 'Permission denied'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        try:
+            user = CustomUser.objects.get(id=pk)
+            # Prevent deactivating yourself
+            if user.id == request.user.id:
+                return Response(
+                    {'error': 'You cannot deactivate your own account'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            user.is_active = not user.is_active
+            user.save()
+            return Response({
+                'message': f'User {user.email} {"activated" if user.is_active else "deactivated"}',
+                'user': CustomUserSerializer(user).data
+            })
+        except CustomUser.DoesNotExist:
+            return Response(
+                {'error': 'User not found'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+    
+    @action(detail=True, methods=['post'])
+    def assign_title(self, request, pk=None):
+        """Assign a custom title to a user"""
+        if not has_permission(request.user, 'can_manage_users'):
+            return Response(
+                {'error': 'Permission denied'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        try:
+            user = CustomUser.objects.get(id=pk)
+            custom_title = request.data.get('custom_title')
+            
+            user.custom_title = custom_title
+            user.save()
+            
+            return Response({
+                'message': f'Title "{custom_title}" assigned to {user.email}',
+                'user': CustomUserSerializer(user).data
+            })
+        except CustomUser.DoesNotExist:
+            return Response(
+                {'error': 'User not found'},
+                status=status.HTTP_404_NOT_FOUND
+            )

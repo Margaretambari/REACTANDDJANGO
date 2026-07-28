@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .models import Book, BookCopy, Loan, Reservation, Fine, ActivityLog, Notification, FineConfiguration
+from .models import Book, BookCopy, Loan, MpesaTransaction, Reservation, Fine, ActivityLog, Notification, FineConfiguration
 from accounts.models import CustomUser
 
 
@@ -60,6 +60,7 @@ class LoanSerializer(serializers.ModelSerializer):
     patron_reg_number = serializers.CharField(source='patron.reg_number', read_only=True, allow_null=True)
     book_title = serializers.CharField(source='book_copy.book.title', read_only=True)
     is_overdue = serializers.SerializerMethodField()
+    fine_amount = serializers.SerializerMethodField()
     days_overdue = serializers.SerializerMethodField()
     days_remaining = serializers.SerializerMethodField()
 
@@ -68,12 +69,15 @@ class LoanSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'patron', 'patron_email','patron_username', 'patron_full_name', 'patron_reg_number', 'book_copy', 'book_title',
             'issue_date', 'due_date', 'return_date', 'status',
-            'is_overdue', 'days_overdue', 'days_remaining', 'created_at'
+            'is_overdue', 'fine_amount', 'days_overdue', 'days_remaining', 'created_at'
         ]
-        read_only_fields = ['patron', 'issue_date', 'created_at', 'is_overdue', 'days_overdue', 'days_remaining']
+        read_only_fields = ['patron', 'issue_date', 'created_at', 'is_overdue', 'fine_amount', 'days_overdue', 'days_remaining']
 
     def get_is_overdue(self, obj):
         return obj.is_overdue()
+
+    def get_fine_amount(self, obj):
+        return obj.calculate_fine_amount() if obj.is_overdue() else 0
 
     def get_days_overdue(self, obj):
         return obj.days_overdue()
@@ -158,3 +162,12 @@ class FineConfigurationSerializer(serializers.ModelSerializer):
         model = FineConfiguration
         fields = ['id', 'flat_fee', 'daily_rate', 'weekly_interest_rate', 'updated_at', 'updated_by_email']
         read_only_fields = ['updated_at', 'updated_by_email']
+
+class MpesaTransactionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = MpesaTransaction
+        fields = [
+            'id', 'loan', 'fine', 'phone', 'amount', 'checkout_request_id',
+            'status', 'mpesa_receipt_number', 'result_desc', 'created_at'
+        ]
+        read_only_fields = fields

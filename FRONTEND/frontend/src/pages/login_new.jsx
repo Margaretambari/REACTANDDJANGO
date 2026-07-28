@@ -425,8 +425,18 @@ export default function Login() {
         setToast(null);
         try {
             const userData = await login(formData.reg_number, formData.password);
-            const userRole = userData?.role?.toUpperCase();
-            const destination = userRole === 'LIBRARIAN' ? '/librarian/dashboard' : '/student/catalog';
+            const perms = userData?.permissions || {};
+
+            let destination = '/';
+            if (perms.is_admin_level || perms.can_manage_books || perms.can_manage_loans ||
+                perms.can_manage_fines || perms.can_manage_users ||
+                perms.can_manage_settings || perms.can_manage_departments) {
+                destination = '/librarian/dashboard';
+            } else if (perms.can_view_reports && !perms.can_borrow_books) {
+                destination = '/librarian/dashboard';
+            } else if (perms.can_borrow_books) {
+                destination = '/student/catalog';
+            }
 
             if (userData?.must_change_password) {
                 setPendingNavigation(destination);

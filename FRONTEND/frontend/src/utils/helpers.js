@@ -10,10 +10,11 @@ export const getRefreshToken = () => localStorage.getItem('refresh_token');
 export const clearAuthTokens = () => {
     localStorage.removeItem('access_token');
     localStorage.removeItem('refresh_token');
+    localStorage.removeItem('userRole');
 };
 
 export const isAuthenticated = () => {
-    return !!getAccessToken();
+    return !!localStorage.getItem('access_token');
 };
 
 // Role checks

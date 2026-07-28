@@ -196,8 +196,8 @@ class Reservation(models.Model):
 
     def save(self, *args, **kwargs):
         if self.status == 'PENDING' and not self.expiry_date:
-            # Set expiry to 30 days from request
-            self.expiry_date = timezone.now().date() + timedelta(days=30)
+            # Set expiry to 3 days from request
+            self.expiry_date = timezone.now().date() + timedelta(days=3)
         super().save(*args, **kwargs)
 
 
@@ -230,6 +230,7 @@ class ActivityLog(models.Model):
         ('RETURN', 'Return'),
         ('RESERVATION_CREATED', 'Reservation Created'),
         ('RESERVATION_FULFILLED', 'Reservation Fulfilled'),
+        ('RESERVATION_EXPIRED', 'Reservation Expired'),
         ('FINE_CREATED', 'Fine Created'),
         ('FINE_PAID', 'Fine Paid'),
         ('USER_CREATED', 'User Created'),
@@ -310,3 +311,27 @@ class Notification(models.Model):
 
     def __str__(self):
         return f"{self.notification_type} - {self.user.email}"
+
+class MpesaTransaction(models.Model):
+    STATUS_CHOICES = [
+        ('PENDING', 'Pending'),
+        ('CONFIRMED', 'Confirmed'),
+        ('FAILED', 'Failed'),
+        ('CANCELLED', 'Cancelled'),
+    ]
+
+    loan = models.ForeignKey('Loan', on_delete=models.CASCADE, related_name='mpesa_transactions')
+    fine = models.ForeignKey('Fine', on_delete=models.CASCADE, related_name='mpesa_transactions', null=True, blank=True)
+    phone = models.CharField(max_length=15)
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    checkout_request_id = models.CharField(max_length=100, unique=True)
+    merchant_request_id = models.CharField(max_length=100, blank=True, null=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='PENDING')
+    mpesa_receipt_number = models.CharField(max_length=50, blank=True, null=True)
+    result_desc = models.CharField(max_length=255, blank=True, null=True)
+    initiated_by = models.ForeignKey(CustomUser, on_delete=models.SET_NULL, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.checkout_request_id} - {self.status}"

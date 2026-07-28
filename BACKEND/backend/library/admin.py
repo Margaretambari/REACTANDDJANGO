@@ -1,6 +1,11 @@
 from django.contrib import admin
 from .models import Book, BookCopy, Loan, Reservation, Fine, ActivityLog, Notification
+from .models import MpesaTransaction
 
+@admin.register(MpesaTransaction)
+class MpesaTransactionAdmin(admin.ModelAdmin):
+    list_display = ['checkout_request_id', 'status', 'phone', 'amount', 'loan', 'created_at']
+    list_filter = ['status']
 
 @admin.register(Book)
 class BookAdmin(admin.ModelAdmin):

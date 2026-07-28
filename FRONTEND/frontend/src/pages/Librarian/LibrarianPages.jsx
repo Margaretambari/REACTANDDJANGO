@@ -2,12 +2,15 @@ import { useState, useEffect, useCallback } from 'react';
 import apiClient from '../../services/apiClient';
 import { StatsCard, LoadingSpinner, AlertBox } from '../../components/SharedComponents';
 import { Card } from '../../components/FormComponents';
-import { bookService, bookCopyService, loanService, fineService, reservationService, activityLogService, fineConfigService, departmentService } from '../../services/libraryService';
+import { bookService, bookCopyService, loanService, fineService, reservationService, activityLogService, fineConfigService, departmentService, roleTitleService} from '../../services/libraryService';
 import { useAuth } from '../../hooks/useAuth.jsx';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import {BookOpen, BookCheck, BookMarked, AlertTriangle,
-    Clock, Banknote, Users, ClipboardList
+    Clock, Banknote, Users, ClipboardList, Package
 } from 'lucide-react';
+import { Doughnut } from 'react-chartjs-2';
+import { Chart as ChartJS, ArcElement, Tooltip, Legend } from 'chart.js';
+ChartJS.register(ArcElement, Tooltip, Legend);
 
 const ReportModal = ({ title, subtitle, columns, rows, onClose }) => {
     const now = new Date();
@@ -135,6 +138,58 @@ const ReportModal = ({ title, subtitle, columns, rows, onClose }) => {
         </div>
     );
 };
+const BLUE_SHADES = ['#0c2d52', '#15487e', '#1e63aa', '#4a90d9', '#8ec0ec', '#c5e0f7'];
+
+function buildAvailabilityBreakdown(allBooks, reservations, departments) {
+    const isbnToDept = {};
+    allBooks.forEach(b => { isbnToDept[b.isbn] = b.department; });
+
+    const deptMap = {};
+    departments.forEach(d => {
+        deptMap[d.code] = { name: d.name, total: 0, available: 0, borrowed: 0, reserved: 0 };
+    });
+    deptMap['__none__'] = { name: 'No Department', total: 0, available: 0, borrowed: 0, reserved: 0 };
+
+    allBooks.forEach(b => {
+        const key = deptMap[b.department] ? b.department : '__none__';
+        deptMap[key].total += (b.total_copies || 0);
+        deptMap[key].available += (b.available_copies || 0);
+        deptMap[key].borrowed += Math.max((b.total_copies || 0) - (b.available_copies || 0), 0);
+    });
+
+    reservations
+        .filter(r => r.status === 'PENDING')
+        .forEach(r => {
+            const dept = isbnToDept[r.book];
+            const key = deptMap[dept] ? dept : '__none__';
+            deptMap[key].reserved += 1;
+        });
+
+    return Object.values(deptMap).filter(d => d.total > 0 || d.reserved > 0);
+}
+
+function buildDeptChartData(allBooks, departments) {
+    const counts = {};
+    departments.forEach(d => { counts[d.code] = { name: d.name, count: 0 }; });
+    let noDept = 0;
+
+    allBooks.forEach(b => {
+        const code = b.department;
+        if (code && counts[code]) {
+            counts[code].count += (b.total_copies || 0);
+        } else {
+            noDept += (b.total_copies || 0);
+        }
+    });
+
+    const entries = Object.values(counts).filter(c => c.count > 0);
+    if (noDept > 0) entries.push({ name: 'Others', count: noDept });
+
+    return {
+        labels: entries.map(e => e.name),
+        data: entries.map(e => e.count),
+    };
+}
 export const LibrarianDashboard = () => {
     const { user, isAuthenticated } = useAuth();
     const [stats, setStats] = useState({
@@ -148,11 +203,21 @@ export const LibrarianDashboard = () => {
     const [recentLoans, setRecentLoans] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
+    const [allBooks, setAllBooks] = useState([]);
+    const [departments, setDepartments] = useState([]);
+    const [activeOverview, setActiveOverview] = useState(null);
+    const navigate = useNavigate();
+    const [reservations, setReservations] = useState([]);
 
     const loadDashboardData = useCallback(async () => {
         // Verify librarian role
-        if (user?.role?.toUpperCase() !== 'LIBRARIAN') {
-            setError('Access denied: Librarian privileges required');
+        const hasAnyLibrarianPerm = user?.permissions?.can_manage_books || 
+            user?.permissions?.can_manage_loans || user?.permissions?.can_manage_fines || 
+            user?.permissions?.can_view_reports || user?.permissions?.is_admin_level ||
+            user?.permissions?.can_manage_users || user?.permissions?.can_manage_settings ||
+            user?.permissions?.can_manage_departments;
+        if (!hasAnyLibrarianPerm) {
+            setError('Access denied');
             setLoading(false);
             return;
         }
@@ -167,9 +232,10 @@ export const LibrarianDashboard = () => {
                 loanService.getAllLoans({ page_size: 100 }),
                 fineService.getOutstandingFines(),
                 reservationService.getAllReservations({ page_size: 100 }),
+                departmentService.getAll(),
             ]);
 
-            const [booksResult, allBooksResult, loansResult, finesResult, reservationsResult] = results;
+            const [booksResult, allBooksResult, loansResult, finesResult, reservationsResult, deptResult] = results;
 
             
             let totalBooks = 0;
@@ -180,6 +246,10 @@ export const LibrarianDashboard = () => {
             if (allBooksResult.status === 'fulfilled') {
                 const bookList = allBooksResult.value.data.results || allBooksResult.value.data || [];
                 availableBooks = bookList.reduce((sum, b) => sum + (b.available_copies || 0), 0);
+                setAllBooks(bookList);
+            }
+            if (deptResult.status === 'fulfilled') {
+                setDepartments(deptResult.value.data.results || deptResult.value.data || []);
             }
 
             // Handle loans data
@@ -203,8 +273,9 @@ export const LibrarianDashboard = () => {
             // Handle reservations data
             let pendingReservations = 0;
             if (reservationsResult.status === 'fulfilled') {
-                const reservations = reservationsResult.value.data.results || reservationsResult.value.data || [];
-                pendingReservations = reservations.filter((r) => r.status === 'PENDING').length;
+                const reservationsList = reservationsResult.value.data.results || reservationsResult.value.data || [];
+                pendingReservations = reservationsList.filter((r) => r.status === 'PENDING').length;
+                setReservations(reservationsList);
             }
 
             setStats({
@@ -244,9 +315,12 @@ export const LibrarianDashboard = () => {
         return <Navigate to="/login" replace />;
     }
     
-    if (user?.role?.toUpperCase() !== 'LIBRARIAN') {
-        return <Navigate to="/" replace />;
-    }
+    const hasAnyLibrarianPerm = user?.permissions?.can_manage_books || 
+        user?.permissions?.can_manage_loans || user?.permissions?.can_manage_fines || 
+        user?.permissions?.can_view_reports || user?.permissions?.is_admin_level ||
+        user?.permissions?.can_manage_users || user?.permissions?.can_manage_settings ||
+        user?.permissions?.can_manage_departments;
+    if (!hasAnyLibrarianPerm) return <Navigate to="/" replace />;
 
     if (loading) return <LoadingSpinner fullScreen />;
 
@@ -272,56 +346,287 @@ export const LibrarianDashboard = () => {
             </div>
 
                 {error && <AlertBox type="error" message={error} onClose={() => setError(null)} />}
-
+                
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '20px', marginBottom: '40px' }}>
-                    <StatsCard title="Total Books" value={stats.totalBooks.toLocaleString()} icon={<BookOpen size={28} color="black" />} />
-                    <StatsCard title="Available" value={stats.availableBooks.toLocaleString()} icon={<BookCheck size={28} color="black" />} />
-                    <StatsCard title="Active Loans" value={stats.activeLoans.toLocaleString()} icon={<BookMarked size={28} color="black" />} />
-                    <StatsCard title="Overdue" value={stats.overdueLoans.toLocaleString()} icon={<AlertTriangle size={28} color="black" />} />
-                    <StatsCard title="Reservations" value={stats.pendingReservations.toLocaleString()} icon={<Clock size={28} color="black" />} />
-                    <StatsCard
-                        title="Outstanding Fines"
-                        value={`KES ${stats.outstandingFines.toFixed(2)}`}
-                        icon={<Banknote size={28} color="black" />} 
-                    />
-                </div>
 
+                    {user?.permissions?.can_manage_books && (
+                        <div onClick={() => navigate('/librarian/inventory')} style={{ cursor: 'pointer' }}>
+                            <StatsCard title="Total Books" value={stats.totalBooks.toLocaleString()} icon={<BookOpen size={28} color="#1a73e8" />} />
+                        </div>
+                    )}
+                    {user?.permissions?.can_manage_books && (
+                        <div onClick={() => setActiveOverview('availability')} style={{ cursor: 'pointer' }}>
+                            <StatsCard title="Available" value={stats.availableBooks.toLocaleString()} icon={<BookCheck size={28} color="#1a73e8" />} />
+                        </div>
+                    )}
+                    {user?.permissions?.can_manage_loans && (
+                        <div onClick={() => navigate('/librarian/loans')} style={{ cursor: 'pointer' }}>
+                            <StatsCard title="Active Loans" value={stats.activeLoans.toLocaleString()} icon={<BookMarked size={28} color="#1a73e8" />} />
+                        </div>
+                    )}
+                    {user?.permissions?.can_manage_loans && (
+                        <div onClick={() => navigate('/librarian/patrons?filter=overdue')} style={{ cursor: 'pointer' }}>
+                            <StatsCard title="Overdue" value={stats.overdueLoans.toLocaleString()} icon={<AlertTriangle size={28} color="#1a73e8" />} />
+                        </div>
+                    )}
+                    {user?.permissions?.can_manage_loans && (
+                        <div onClick={() => navigate('/librarian/reservations')} style={{ cursor: 'pointer' }}>
+                            <StatsCard title="Reservations" value={stats.pendingReservations.toLocaleString()} icon={<Clock size={28} color="#1a73e8" />} />
+                        </div>
+                    )}
+                    {user?.permissions?.can_manage_fines && (
+                        <div onClick={() => navigate('/librarian/fines')} style={{ cursor: 'pointer' }}>
+                            <StatsCard
+                                title="Outstanding Fines"
+                                value={`KES ${stats.outstandingFines.toFixed(2)}`}
+                                icon={<Banknote size={28} color="#1a73e8" />} 
+                            />
+                        </div>
+                    )}
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '20px', marginBottom: '40px' }}>
+                    <div onClick={() => setActiveOverview('inventory')} style={{
+                        background: 'white', borderRadius: '16px', padding: '20px 24px',
+                        boxShadow: '0 4px 16px rgba(0,0,0,0.06)', border: '2px solid transparent',
+                        cursor: 'pointer', transition: 'all 0.2s ease', display: 'flex', alignItems: 'center', gap: '14px',
+                    }}
+                    onMouseEnter={e => { e.currentTarget.style.borderColor = '#3b82f6'; e.currentTarget.style.transform = 'translateY(-3px)'; }}
+                    onMouseLeave={e => { e.currentTarget.style.borderColor = 'transparent'; e.currentTarget.style.transform = 'translateY(0)'; }}
+                    >
+                        <div style={{ backgroundColor: '#eff6ff', padding: '12px', borderRadius: '12px' }}>
+                            <Package size={26} color="#3b82f6" />
+                        </div>
+                        <div>
+                            <p style={{ margin: '0 0 2px', fontSize: '15px', fontWeight: '700', color: '#0f172a' }}>Inventory Overview</p>
+                            <p style={{ margin: 0, fontSize: '12px', color: '#6b7280' }}>{allBooks.length} titles in catalog</p>
+                        </div>
+                    </div>
+
+                    <div onClick={() => setActiveOverview('departments')} style={{
+                        background: 'white', borderRadius: '16px', padding: '20px 24px',
+                        boxShadow: '0 4px 16px rgba(0,0,0,0.06)', border: '2px solid transparent',
+                        cursor: 'pointer', transition: 'all 0.2s ease', display: 'flex', alignItems: 'center', gap: '14px',
+                    }}
+                    onMouseEnter={e => { e.currentTarget.style.borderColor = '#3b82f6'; e.currentTarget.style.transform = 'translateY(-3px)'; }}
+                    onMouseLeave={e => { e.currentTarget.style.borderColor = 'transparent'; e.currentTarget.style.transform = 'translateY(0)'; }}
+                    >
+                        <div style={{ backgroundColor: '#eff6ff', padding: '12px', borderRadius: '12px' }}>
+                            <Users size={26} color="#3b82f6" />
+                        </div>
+                        <div>
+                            <p style={{ margin: '0 0 2px', fontSize: '15px', fontWeight: '700', color: '#0f172a' }}>Departments</p>
+                            <p style={{ margin: 0, fontSize: '12px', color: '#6b7280' }}>{departments.length} departments</p>
+                        </div>
+                    </div>
+                </div>
+                {/* Department breakdown chart */}
+                {allBooks.length > 0 && (() => {
+                    const chartData = buildDeptChartData(allBooks, departments);
+                    const total = chartData.data.reduce((s, v) => s + v, 0);
+                    return (
+                        <div style={{ backgroundColor: 'white', borderRadius: '16px', padding: '24px 28px', marginBottom: '40px', boxShadow: '0 2px 12px rgba(0,0,0,0.06)' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+                                <h3 style={{ margin: 0, fontSize: '17px', fontWeight: '700', color: '#0f172a' }}>Books by Department</h3>
+                                <span style={{ fontSize: '13px', color: '#9ca3af' }}>{total} total copies</span>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '32px', flexWrap: 'wrap' }}>
+                                <div style={{ position: 'relative', width: '220px', height: '220px', flexShrink: 0 }}>
+                                    <Doughnut
+                                        data={{
+                                            labels: chartData.labels,
+                                            datasets: [{
+                                                data: chartData.data,
+                                                backgroundColor: chartData.labels.map((_, i) => BLUE_SHADES[i % BLUE_SHADES.length]),
+                                                borderWidth: 2,
+                                                borderColor: '#ffffff',
+                                            }],
+                                        }}
+                                        options={{
+                                            responsive: true,
+                                            maintainAspectRatio: false,
+                                            cutout: '68%',
+                                            plugins: { legend: { display: false } },
+                                        }}
+                                    />
+                                    <div style={{
+                                        position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)',
+                                        textAlign: 'center', pointerEvents: 'none',
+                                    }}>
+                                        <p style={{ margin: 0, fontSize: '28px', fontWeight: '800', color: '#0f172a' }}>{total}</p>
+                                        <p style={{ margin: 0, fontSize: '11px', color: '#9ca3af', fontWeight: '600' }}>Total copies</p>
+                                    </div>
+                                </div>
+
+                                <div style={{ flex: 1, minWidth: '220px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                                    {chartData.labels.map((label, i) => {
+                                        const value = chartData.data[i];
+                                        const pct = total > 0 ? Math.round((value / total) * 100) : 0;
+                                        return (
+                                            <div key={label} style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                                <span style={{ width: '10px', height: '10px', borderRadius: '3px', backgroundColor: BLUE_SHADES[i % BLUE_SHADES.length], flexShrink: 0 }} />
+                                                <span style={{ flex: 1, fontSize: '13px', color: '#374151', fontWeight: '500' }}>{label}</span>
+                                                <span style={{ fontSize: '13px', color: '#0f172a', fontWeight: '700' }}>{value}</span>
+                                                <span style={{ fontSize: '12px', color: '#9ca3af', minWidth: '36px', textAlign: 'right' }}>{pct}%</span>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        </div>
+                    );
+                })()}
                 <Card title="Recent Activity" style={{ borderRadius: '12px', borderLeft: '4px solid #667eea' }}>
                     {recentLoans.length > 0 ? (
                         <div style={{ fontSize: '14px' }}>
-                            {recentLoans.map((loan, idx) => (
-                                <div
-                                    key={loan.id || idx}
-                                    style={{
-                                        padding: '12px 0',
-                                        borderBottom: idx < recentLoans.length - 1 ? '1px solid #f0f0f0' : 'none',
-                                        paddingLeft: '8px',
-                                        borderLeft: '3px solid transparent',
-                                        transition: 'all 0.2s ease',
-                                    }}
-                                    onMouseEnter={(e) => {
-                                        e.currentTarget.style.borderLeftColor = '#667eea';
-                                        e.currentTarget.style.backgroundColor = '#f8f9ff';
-                                        e.currentTarget.style.borderRadius = '4px';
-                                    }}
-                                    onMouseLeave={(e) => {
-                                        e.currentTarget.style.borderLeftColor = 'transparent';
-                                        e.currentTarget.style.backgroundColor = 'transparent';
-                                    }}
-                                >
-                                    <p style={{ margin: 0, fontWeight: '500', color: '#1a1a2e' }}>
-                                        {loan.patron_email || loan.patron?.email} - {loan.book_title || loan.book?.title}
-                                    </p>
-                                    <p style={{ margin: '4px 0 0 0', color: '#6b7280', fontSize: '12px' }}>
-                                        Due: {new Date(loan.due_date).toLocaleDateString()}
-                                    </p>
-                                </div>
-                            ))}
+                            {recentLoans.map((loan, idx) => {
+                                const blueShades = [
+                                    { border: '#1a73e8', bg: '#f0f7ff' },     // Deep blue
+                                    { border: '#4285f4', bg: '#f5f9ff' },     // Medium blue
+                                    { border: '#669df6', bg: '#f8fbff' },     // Light blue
+                                    { border: '#8ab4f8', bg: '#fafcff' },     // Lighter blue
+                                    { border: '#adcbfa', bg: '#fcfeff' },     // Very light blue
+                                ];
+                                
+                                const colorScheme = blueShades[idx % blueShades.length];
+                                
+                                return (
+                                    <div
+                                        key={loan.id || idx}
+                                        style={{
+                                            padding: '12px 16px',
+                                            borderBottom: idx < recentLoans.length - 1 ? '1px solid #f0f0f0' : 'none',
+                                            paddingLeft: '8px',
+                                            borderLeft: `4px solid ${colorScheme.border}`,
+                                            backgroundColor: colorScheme.bg,
+                                            borderRadius: '0 4px 4px 0',
+                                            transition: 'all 0.2s ease',
+                                            marginBottom: idx < recentLoans.length - 1 ? '4px' : '0',
+                                        }}
+                                        onMouseEnter={(e) => {
+                                        
+                                            e.currentTarget.style.backgroundColor = '#e8f0fe';
+                                            e.currentTarget.style.transform = 'translateX(4px)';
+                                            e.currentTarget.style.boxShadow = '0 2px 8px rgba(0,0,0,0.06)';
+                                        }}
+                                        onMouseLeave={(e) => {
+                                            
+                                            e.currentTarget.style.backgroundColor = colorScheme.bg;
+                                            e.currentTarget.style.transform = 'translateX(0)';
+                                            e.currentTarget.style.boxShadow = 'none';
+                                        }}
+                                    >
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                            <span style={{
+                                                display: 'inline-block',
+                                                width: '8px',
+                                                height: '8px',
+                                                borderRadius: '50%',
+                                                backgroundColor: colorScheme.border,
+                                                flexShrink: 0
+                                            }} />
+                                        <p style={{ margin: 0, fontWeight: '500', color: '#1a1a2e', flex: 1}}>
+                                            {loan.patron_email || loan.patron?.email} - {loan.book_title || loan.book?.title}
+                                        </p>
+                                    </div>
+                                        <p style={{ margin: '4px 0 0 20px', color: '#6b7280', fontSize: '12px' }}>
+                                            Due: {new Date(loan.due_date).toLocaleDateString()}
+                                        </p>
+                                    </div>
+                                );
+                            })}
                         </div>
                     ) : (
                         <p style={{ color: '#6b7280' }}>No recent activity</p>
                     )}
                 </Card>
+            {activeOverview === 'inventory' && (
+                <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }} onClick={() => setActiveOverview(null)}>
+                    <div style={{ backgroundColor: 'white', borderRadius: '16px', padding: '28px', width: '600px', maxHeight: '85vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+                            <h2 style={{ margin: 0, fontSize: '20px', fontWeight: '700', color: '#0f172a' }}>Inventory Overview</h2>
+                            <button onClick={() => setActiveOverview(null)} style={{ background: 'none', border: 'none', fontSize: '22px', cursor: 'pointer', color: '#6b7280' }}>✕</button>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px', marginBottom: '20px' }}>
+                            <div style={{ backgroundColor: '#f8fafc', borderRadius: '10px', padding: '14px', textAlign: 'center' }}>
+                                <p style={{ margin: 0, fontSize: '24px', fontWeight: '700', color: '#3b82f6' }}>{allBooks.length}</p>
+                                <p style={{ margin: 0, fontSize: '11px', color: '#9ca3af' }}>Titles</p>
+                            </div>
+                            <div style={{ backgroundColor: '#f8fafc', borderRadius: '10px', padding: '14px', textAlign: 'center' }}>
+                                <p style={{ margin: 0, fontSize: '24px', fontWeight: '700', color: '#10b981' }}>{allBooks.reduce((s, b) => s + (b.available_copies || 0), 0)}</p>
+                                <p style={{ margin: 0, fontSize: '11px', color: '#9ca3af' }}>Available copies</p>
+                            </div>
+                            <div style={{ backgroundColor: '#f8fafc', borderRadius: '10px', padding: '14px', textAlign: 'center' }}>
+                                <p style={{ margin: 0, fontSize: '24px', fontWeight: '700', color: '#8b5cf6' }}>{allBooks.reduce((s, b) => s + (b.total_copies || 0), 0)}</p>
+                                <p style={{ margin: 0, fontSize: '11px', color: '#9ca3af' }}>Total copies</p>
+                            </div>
+                        </div>
+                        <div style={{ border: '1px solid #e5e7eb', borderRadius: '10px', overflow: 'hidden' }}>
+                            {allBooks.map((b, i) => (
+                                <div key={b.isbn} style={{ padding: '10px 16px', borderBottom: i < allBooks.length - 1 ? '1px solid #f3f4f6' : 'none', display: 'flex', justifyContent: 'space-between' }}>
+                                    <span style={{ fontSize: '13px', color: '#0f172a' }}>{b.title}</span>
+                                    <span style={{ fontSize: '12px', color: '#10b981', fontWeight: '600' }}>{b.available_copies} available</span>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {activeOverview === 'departments' && (
+                <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }} onClick={() => setActiveOverview(null)}>
+                    <div style={{ backgroundColor: 'white', borderRadius: '16px', padding: '28px', width: '480px', maxHeight: '85vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+                            <h2 style={{ margin: 0, fontSize: '20px', fontWeight: '700', color: '#0f172a' }}>Departments</h2>
+                            <button onClick={() => setActiveOverview(null)} style={{ background: 'none', border: 'none', fontSize: '22px', cursor: 'pointer', color: '#6b7280' }}>✕</button>
+                        </div>
+                        <div style={{ border: '1px solid #e5e7eb', borderRadius: '10px', overflow: 'hidden' }}>
+                            {departments.map((d, i) => (
+                                <div key={d.code} style={{ padding: '12px 16px', borderBottom: i < departments.length - 1 ? '1px solid #f3f4f6' : 'none', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    <span style={{ fontSize: '14px', fontWeight: '500', color: '#0f172a' }}>{d.name}</span>
+                                    <span style={{ backgroundColor: '#dbeafe', color: '#1e40af', padding: '3px 10px', borderRadius: '10px', fontSize: '12px', fontWeight: '700' }}>{d.code}</span>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            )}
+            {activeOverview === 'availability' && (() => {
+                const breakdown = buildAvailabilityBreakdown(allBooks, reservations, departments);
+                return (
+                    <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }} onClick={() => setActiveOverview(null)}>
+                        <div style={{ backgroundColor: 'white', borderRadius: '16px', padding: '28px', width: '640px', maxHeight: '85vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+                                <h2 style={{ margin: 0, fontSize: '20px', fontWeight: '700', color: '#0f172a' }}>Availability by Department</h2>
+                                <button onClick={() => setActiveOverview(null)} style={{ background: 'none', border: 'none', fontSize: '22px', cursor: 'pointer', color: '#6b7280' }}>✕</button>
+                            </div>
+                            <div style={{ border: '1px solid #e5e7eb', borderRadius: '10px', overflow: 'hidden' }}>
+                                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                                    <thead>
+                                        <tr style={{ backgroundColor: '#f8fafc' }}>
+                                            <th style={{ padding: '10px 14px', textAlign: 'left', fontSize: '12px', color: '#475569' }}>Department</th>
+                                            <th style={{ padding: '10px 14px', textAlign: 'center', fontSize: '12px', color: '#10b981' }}>Available</th>
+                                            <th style={{ padding: '10px 14px', textAlign: 'center', fontSize: '12px', color: '#ef4444' }}>Borrowed</th>
+                                            <th style={{ padding: '10px 14px', textAlign: 'center', fontSize: '12px', color: '#f59e0b' }}>Reserved</th>
+                                            <th style={{ padding: '10px 14px', textAlign: 'center', fontSize: '12px', color: '#374151' }}>Total</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {breakdown.map((d, i) => (
+                                            <tr key={d.name} style={{ borderTop: i > 0 ? '1px solid #f1f5f9' : 'none' }}>
+                                                <td style={{ padding: '10px 14px', fontSize: '13px', fontWeight: '600', color: '#0f172a' }}>{d.name}</td>
+                                                <td style={{ padding: '10px 14px', textAlign: 'center', fontSize: '13px', color: '#10b981', fontWeight: '600' }}>{d.available}</td>
+                                                <td style={{ padding: '10px 14px', textAlign: 'center', fontSize: '13px', color: '#ef4444' }}>{d.borrowed}</td>
+                                                <td style={{ padding: '10px 14px', textAlign: 'center', fontSize: '13px', color: '#f59e0b' }}>{d.reserved}</td>
+                                                <td style={{ padding: '10px 14px', textAlign: 'center', fontSize: '13px', color: '#374151' }}>{d.total}</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                );
+            })()}
             </div>
     );
 };
@@ -387,7 +692,12 @@ export const LibrarianInventory = () => {
         }).catch(() => {});
     }, []);
     // Role check
-    if (!isAuthenticated || user?.role?.toUpperCase() !== 'LIBRARIAN') {
+    const hasLibrarianAccess = user?.permissions?.can_manage_books || 
+        user?.permissions?.can_manage_loans || user?.permissions?.can_manage_fines || 
+        user?.permissions?.can_view_reports || user?.permissions?.is_admin_level ||
+        user?.permissions?.can_manage_users || user?.permissions?.can_manage_settings ||
+        user?.permissions?.can_manage_departments;
+    if (!isAuthenticated || !hasLibrarianAccess) {
         return <Navigate to="/" replace />;
     }
     const handleAddBook = async (e) => {
@@ -1106,7 +1416,12 @@ export const LibrarianLoans = () => {
     }, [loadLoans]);
 
     // Role check
-    if (!isAuthenticated || user?.role?.toUpperCase() !== 'LIBRARIAN') {
+    const hasLibrarianAccess = user?.permissions?.can_manage_books || 
+        user?.permissions?.can_manage_loans || user?.permissions?.can_manage_fines || 
+        user?.permissions?.can_view_reports || user?.permissions?.is_admin_level ||
+        user?.permissions?.can_manage_users || user?.permissions?.can_manage_settings ||
+        user?.permissions?.can_manage_departments;
+    if (!isAuthenticated || !hasLibrarianAccess) {
         return <Navigate to="/" replace />;
     }
 
@@ -1287,7 +1602,12 @@ export const LibrarianFines = () => {
     }, [loadFines]);
 
     // Role check
-    if (!isAuthenticated || user?.role?.toUpperCase() !== 'LIBRARIAN') {
+    const hasLibrarianAccess = user?.permissions?.can_manage_books || 
+        user?.permissions?.can_manage_loans || user?.permissions?.can_manage_fines || 
+        user?.permissions?.can_view_reports || user?.permissions?.is_admin_level ||
+        user?.permissions?.can_manage_users || user?.permissions?.can_manage_settings ||
+        user?.permissions?.can_manage_departments;
+    if (!isAuthenticated || !hasLibrarianAccess) {
         return <Navigate to="/" replace />;
     }
 
@@ -1398,7 +1718,12 @@ export const LibrarianReservations = () => {
         loadReservations();
     }, [loadReservations]);
 
-    if (!isAuthenticated || user?.role?.toUpperCase() !== 'LIBRARIAN') {
+    const hasLibrarianAccess = user?.permissions?.can_manage_books || 
+        user?.permissions?.can_manage_loans || user?.permissions?.can_manage_fines || 
+        user?.permissions?.can_view_reports || user?.permissions?.is_admin_level ||
+        user?.permissions?.can_manage_users || user?.permissions?.can_manage_settings ||
+        user?.permissions?.can_manage_departments;
+    if (!isAuthenticated || !hasLibrarianAccess) {
         return <Navigate to="/" replace />;
     }
 
@@ -1621,6 +1946,10 @@ export const LibrarianPatrons = () => {
     const [mpesaPhone, setMpesaPhone] = useState('');
     const [mpesaStep, setMpesaStep] = useState('input'); // 'input' | 'pin' | 'processing' | 'done'
     const [mpesaPin, setMpesaPin] = useState('');
+    const [mpesaTransactionId, setMpesaTransactionId] = useState(null);
+    const [mpesaProcessing, setMpesaProcessing] = useState(false);
+    const [searchParams] = useSearchParams();
+    const overdueOnly = searchParams.get('filter') === 'overdue';
 
     const loadLoans = useCallback(async () => {
         setLoading(true);
@@ -1639,7 +1968,12 @@ export const LibrarianPatrons = () => {
         loadLoans();
     }, [loadLoans]);
 
-    if (!isAuthenticated || user?.role?.toUpperCase() !== 'LIBRARIAN') {
+    const hasLibrarianAccess = user?.permissions?.can_manage_books || 
+        user?.permissions?.can_manage_loans || user?.permissions?.can_manage_fines || 
+        user?.permissions?.can_view_reports || user?.permissions?.is_admin_level ||
+        user?.permissions?.can_manage_users || user?.permissions?.can_manage_settings ||
+        user?.permissions?.can_manage_departments;
+    if (!isAuthenticated || !hasLibrarianAccess) {
         return <Navigate to="/" replace />;
     }
 
@@ -1660,10 +1994,11 @@ export const LibrarianPatrons = () => {
     });
 
     const patrons = Object.values(patronMap).filter((p) =>
-        p.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (p.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
         p.display.toLowerCase().includes(searchTerm.toLowerCase()) ||
         (p.fullName || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (p.regNumber || '').toLowerCase().includes(searchTerm.toLowerCase())
+        (p.regNumber || '').toLowerCase().includes(searchTerm.toLowerCase())) &&
+        (!overdueOnly || p.overdueLoans > 0)
     );
 
     const handleReturn = async (loanId, isOverdue, fineAmount) => {
@@ -1676,10 +2011,71 @@ export const LibrarianPatrons = () => {
         await processReturn(loanId);
     };
 
+    const [pollingActive, setPollingActive] = useState(false);
+
+    const handleInitiateMpesa = async () => {
+        if (!mpesaPhone || mpesaPhone.length < 9) {
+            setError('Please enter a valid phone number');
+            return;
+        }
+        setMpesaProcessing(true);
+        try {
+            const resp = await loanService.initiateMpesaStk(mpesaModal.loanId, mpesaPhone, mpesaModal.amount);
+            setMpesaTransactionId(resp.data.transaction_id);
+            setMpesaStep('pin');
+            startPolling(resp.data.transaction_id);
+        } catch (err) {
+            setError(err.response?.data?.error || err.message || 'Failed to initiate M-Pesa');
+        } finally {
+            setMpesaProcessing(false);
+        }
+    };
+
+    const startPolling = (checkoutRequestId) => {
+        setPollingActive(true);
+        const interval = setInterval(async () => {
+            try {
+                const resp = await loanService.getMpesaStatus(checkoutRequestId);
+                if (resp.data.status === 'CONFIRMED') {
+                    clearInterval(interval);
+                    setPollingActive(false);
+                    setSuccessMsg('Payment confirmed! Book returned.');
+                    setMpesaStep('done');
+                    loadLoans();
+                } else if (resp.data.status === 'FAILED' || resp.data.status === 'CANCELLED') {
+                    clearInterval(interval);
+                    setPollingActive(false);
+                    setError('Payment ' + resp.data.status.toLowerCase() + ': ' + (resp.data.result_desc || ''));
+                    setMpesaStep('input');
+                }
+                // else still PENDING, keep polling
+            } catch (err) {
+                // transient errors, just keep trying
+            }
+        }, 3000); // poll every 3 seconds
+
+        setTimeout(() => {
+            clearInterval(interval);
+            setPollingActive(false);
+        }, 120000);
+    };
+
+
     const processReturn = async (loanId) => {
         setProcessingReturn(loanId);
         try {
-            await loanService.returnBook(loanId);
+            const resp = await loanService.returnBook(loanId);
+            // If backend returned a fine object and we initiated payment (mpesaTransactionId) or cash flow,
+            // mark the fine as paid via the fines API.
+            const fine = resp.data?.fine;
+            if (fine && (mpesaTransactionId || mpesaStep === 'cash')) {
+                try {
+                    await fineService.payFine(fine.id);
+                } catch (err) {
+                    // Log but continue; front-end shows unpaid if pay failed
+                    console.error('Failed to mark fine paid:', err);
+                }
+            }
             setSuccessMsg('Book returned successfully.');
             loadLoans();
         } catch (err) {
@@ -1722,9 +2118,9 @@ export const LibrarianPatrons = () => {
             {/* Summary Stats */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '16px', marginBottom: '24px' }}>
                 {[
-                    { label: 'Total Users', value: patrons.length, icon: <Users size={28} color="black" /> },
-                    { label: 'Active Loans', value: loans.filter(l => l.status === 'ACTIVE').length, icon: <BookMarked size={28} color="black" /> },
-                    { label: 'Overdue', value: loans.filter(l => l.is_overdue).length, icon: <AlertTriangle size={28} color="black" />},
+                    { label: 'Total Users', value: patrons.length, icon: <Users size={28} color="#1a73e8" /> },
+                    { label: 'Active Loans', value: loans.filter(l => l.status === 'ACTIVE').length, icon: <BookMarked size={28} color="#1a73e8" /> },
+                    { label: 'Overdue', value: loans.filter(l => l.is_overdue).length, icon: <AlertTriangle size={28} color="#1a73e8" />},
                 ].map((stat) => (
                     <div key={stat.label} style={{
                         background: stat.gradient,
@@ -1732,9 +2128,22 @@ export const LibrarianPatrons = () => {
                         borderRadius: '12px',
                         padding: '16px 20px',
                         boxShadow: '0 4px 16px rgba(0,0,0,0.08)',
+                        border: '2px solid transparent',
+                        boxSizing: 'border-box',
                         display: 'flex',
                         alignItems: 'center',
                         gap: '12px',
+                    }}
+                     onMouseEnter={(e) => {
+                        e.currentTarget.style.transform = 'translateY(-3px)';
+                        e.currentTarget.style.boxShadow = '0 8px 30px rgba(102, 126, 234, 0.35)';
+                        e.currentTarget.style.borderColor = '#3b82f6';
+                    }}
+                    onMouseLeave={(e) => {
+                        e.currentTarget.style.transform = 'translateY(0)';
+                        e.currentTarget.style.boxShadow = '0 4px 20px rgba(102, 126, 234, 0.25)';
+                        e.currentTarget.style.borderColor = 'transparent';
+
                     }}>
                         <span style={{ background: 'rgba(255,255,255,0.15)',padding: '8px',borderRadius: '10px', display: 'flex' }}>{stat.icon}</span>
                         <div>
@@ -1901,9 +2310,10 @@ export const LibrarianPatrons = () => {
                                     <div>
                                         <input type="tel" placeholder="Enter M-Pesa number e.g. 0712345678" value={mpesaPhone} onChange={e => setMpesaPhone(e.target.value)}
                                             style={{ width: '100%', padding: '10px 12px', border: '1px solid #d1d5db', borderRadius: '8px', fontSize: '14px', boxSizing: 'border-box', marginBottom: '8px' }} />
-                                        <button onClick={() => { if (mpesaPhone.length >= 10) setMpesaStep('pin'); }}
-                                            style={{ width: '100%', padding: '11px', backgroundColor: '#10b981', color: 'white', border: 'none', borderRadius: '8px', fontWeight: '600', cursor: 'pointer', fontSize: '14px' }}>
-                                            Pay via M-Pesa
+                                        <button onClick={handleInitiateMpesa}
+                                            disabled={mpesaProcessing}
+                                            style={{ width: '100%', padding: '11px', backgroundColor: mpesaProcessing ? '#9ca3af' : '#10b981', color: 'white', border: 'none', borderRadius: '8px', fontWeight: '600', cursor: mpesaProcessing ? 'not-allowed' : 'pointer', fontSize: '14px' }}>
+                                            {mpesaProcessing ? 'Sending...' : 'Pay via M-Pesa'}
                                         </button>
                                     </div>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -1919,29 +2329,21 @@ export const LibrarianPatrons = () => {
                                 <button onClick={() => setMpesaModal(null)} style={{ background: 'none', border: 'none', color: '#9ca3af', cursor: 'pointer', fontSize: '13px' }}>Cancel</button>
                             </>
                         )}
-                        {mpesaStep === 'pin' && (
-                            <>
-                                <div style={{ fontSize: '40px', marginBottom: '12px' }}>🔐</div>
-                                <h3 style={{ margin: '0 0 8px', fontSize: '18px', fontWeight: '700' }}>Enter M-Pesa PIN</h3>
-                                <p style={{ color: '#64748b', fontSize: '13px', marginBottom: '20px' }}>
-                                    STK push sent to <strong>{mpesaPhone}</strong>.<br />Enter your PIN on your phone to confirm KES {mpesaModal.amount}.
-                                </p>
-                                <input type="password" maxLength={4} placeholder="Enter PIN" value={mpesaPin} onChange={e => setMpesaPin(e.target.value)}
-                                    style={{ width: '100%', padding: '12px', border: '1px solid #d1d5db', borderRadius: '8px', fontSize: '20px', textAlign: 'center', letterSpacing: '8px', boxSizing: 'border-box', marginBottom: '12px' }} />
-                                <button onClick={() => {
-                                    if (mpesaPin.length >= 4) {
-                                        setMpesaStep('processing');
-                                        setTimeout(async () => {
-                                            await processReturn(mpesaModal.loanId);
-                                            setMpesaStep('done');
-                                        }, 2000);
-                                    }
-                                }} style={{ width: '100%', padding: '11px', backgroundColor: '#10b981', color: 'white', border: 'none', borderRadius: '8px', fontWeight: '600', cursor: 'pointer', fontSize: '14px', marginBottom: '8px' }}>
-                                    Confirm Payment
-                                </button>
-                                <button onClick={() => setMpesaStep('input')} style={{ background: 'none', border: 'none', color: '#9ca3af', cursor: 'pointer', fontSize: '13px' }}>Back</button>
-                            </>
-                        )}
+                                {mpesaStep === 'pin' && (
+                                    <>
+                                        <div style={{ fontSize: '40px', marginBottom: '12px' }}>🔐</div>
+                                        <h3 style={{ margin: '0 0 8px', fontSize: '18px', fontWeight: '700' }}>M-Pesa Payment Requested</h3>
+                                        <p style={{ color: '#64748b', fontSize: '13px', marginBottom: '20px' }}>
+                                            STK push sent to <strong>{mpesaPhone}</strong>.<br />Ask the patron to enter their PIN on their phone to confirm KES {mpesaModal.amount}.
+                                        </p>
+                                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', marginBottom: '12px' }}>
+                                            <div style={{ width: '16px', height: '16px', border: '2px solid #e5e7eb', borderTopColor: '#10b981', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
+                                            <span style={{ fontSize: '13px', color: '#64748b' }}>Waiting for confirmation...</span>
+                                        </div>
+                                        <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
+                                        <button onClick={() => setMpesaStep('input')} style={{ background: 'none', border: 'none', color: '#9ca3af', cursor: 'pointer', fontSize: '13px' }}>Cancel</button>
+                                    </>
+                                )}
                         {mpesaStep === 'processing' && (
                             <>
                                 <div style={{ fontSize: '40px', marginBottom: '16px' }}>⏳</div>
@@ -2018,7 +2420,12 @@ export const LibrarianLogs = () => {
         return () => clearTimeout(timer);
     }, [loadLogs]);
 
-    if (!isAuthenticated || user?.role?.toUpperCase() !== 'LIBRARIAN') {
+    const hasLibrarianAccess = user?.permissions?.can_manage_books || 
+        user?.permissions?.can_manage_loans || user?.permissions?.can_manage_fines || 
+        user?.permissions?.can_view_reports || user?.permissions?.is_admin_level ||
+        user?.permissions?.can_manage_users || user?.permissions?.can_manage_settings ||
+        user?.permissions?.can_manage_departments;
+    if (!isAuthenticated || !hasLibrarianAccess) {
         return <Navigate to="/" replace />;
     }
 
@@ -2196,7 +2603,7 @@ export const LibrarianLogs = () => {
 };
 
 export const LibrarianFineSettings = () => {
-    const { user, isAuthenticated } = useAuth();
+    const {isAuthenticated, hasPermission } = useAuth();
     const [config, setConfig] = useState({ flat_fee: '', daily_rate: '', weekly_interest_rate: '' });
     const [loanPeriods, setLoanPeriods] = useState({ STUDENT: 14, TEACHER: 21 });
     const [loading, setLoading] = useState(true);
@@ -2206,15 +2613,12 @@ export const LibrarianFineSettings = () => {
     const [success, setSuccess] = useState(null);
     const [activeTab, setActiveTab] = useState('fines');
 
-    const isHeadLibrarian = user?.role === 'LIBRARIAN' && !user?.department;
-    
+    const canManageSettings = hasPermission('can_manage_settings');
+
     if (!isAuthenticated) {
         return <Navigate to="/login" replace />;
     }
-    if (user?.role?.toUpperCase() !== 'LIBRARIAN') {
-        return <Navigate to="/" replace />;
-    }
-    if (!isHeadLibrarian) {
+    if (!canManageSettings) {
         return <Navigate to="/librarian/dashboard" replace />;
     }
 
@@ -2242,10 +2646,6 @@ export const LibrarianFineSettings = () => {
         };
         load();
     }, []);
-
-    if (!isAuthenticated || user?.role?.toUpperCase() !== 'LIBRARIAN') {
-        return <Navigate to="/" replace />;
-    }
 
     const handleSaveFines = async (e) => {
         e.preventDefault();
@@ -2450,7 +2850,7 @@ export const LibrarianFineSettings = () => {
 };
 
 export const LibrarianDepartments = () => {
-    const { user, isAuthenticated } = useAuth();
+    const {isAuthenticated, hasPermission } = useAuth();
     const [departments, setDepartments] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
@@ -2473,7 +2873,10 @@ export const LibrarianDepartments = () => {
 
     useEffect(() => { loadDepartments(); }, [loadDepartments]);
 
-    if (!isAuthenticated || user?.role?.toUpperCase() !== 'LIBRARIAN' || user?.department) {
+    if (!isAuthenticated) {
+        return <Navigate to="/login" replace />;
+    }
+    if (!hasPermission('can_manage_departments')) {
         return <Navigate to="/librarian/dashboard" replace />;
     }
 
@@ -2644,6 +3047,139 @@ export const LibrarianDepartments = () => {
                 <div style={{ textAlign: 'center', padding: '60px', color: '#6b7280' }}>
                     No departments found. Add one above.
                 </div>
+            )}
+        </div>
+    );
+};
+
+export const LibrarianRoleTitles = () => {
+    const { user, isAuthenticated } = useAuth();
+    const [titles, setTitles] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
+    const [success, setSuccess] = useState(null);
+    const [newTitle, setNewTitle] = useState('');
+    const [creating, setCreating] = useState(false);
+    const [deletingId, setDeletingId] = useState(null);
+
+    const isHeadLibrarian = user?.role === 'LIBRARIAN' && !user?.department;
+
+    const loadTitles = useCallback(async () => {
+        setLoading(true);
+        try {
+            const res = await roleTitleService.getAll();
+            setTitles(res.data.results || res.data || []);
+        } catch {
+            setError('Failed to load role titles.');
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    useEffect(() => { loadTitles(); }, [loadTitles]);
+
+    if (!isAuthenticated || user?.role?.toUpperCase() !== 'LIBRARIAN' || !isHeadLibrarian) {
+        return <Navigate to="/librarian/dashboard" replace />;
+    }
+
+    const handleCreate = async (e) => {
+        e.preventDefault();
+        if (!newTitle.trim()) return;
+        setCreating(true);
+        setError(null);
+        try {
+            await roleTitleService.create(newTitle.trim());
+            setSuccess(`"${newTitle}" added.`);
+            setNewTitle('');
+            loadTitles();
+            setTimeout(() => setSuccess(null), 3000);
+        } catch (err) {
+            setError(err.response?.data?.name?.[0] || 'Failed to add title.');
+        } finally {
+            setCreating(false);
+        }
+    };
+
+    const handleDelete = async (id, name) => {
+        if (!window.confirm(`Delete "${name}"? Users with this title will lose it.`)) return;
+        setDeletingId(id);
+        try {
+            await roleTitleService.delete(id);
+            setSuccess(`"${name}" deleted.`);
+            loadTitles();
+            setTimeout(() => setSuccess(null), 3000);
+        } catch {
+            setError('Failed to delete title.');
+        } finally {
+            setDeletingId(null);
+        }
+    };
+
+    return (
+        <div>
+            <div style={{
+                background: 'linear-gradient(135deg, #3b82f6 100%)',
+                borderRadius: '16px', padding: '24px 28px',
+                marginBottom: '24px', color: 'white',
+                boxShadow: '0 4px 20px rgba(59,130,246,0.25)',
+            }}>
+                <h1 style={{ margin: '0 0 4px', fontSize: '28px', fontWeight: 'bold', color: '#111827' }}>
+                    Role Titles
+                </h1>
+                <p style={{ margin: 0, color: 'black', fontSize: '14px' }}>
+                    Define optional titles (e.g. "Head of Department") to assign to users
+                </p>
+            </div>
+
+            {error && <AlertBox type="error" message={error} onClose={() => setError(null)} />}
+            {success && <AlertBox type="success" message={success} />}
+
+            <div style={{ backgroundColor: 'white', border: '1px solid #e5e7eb', borderRadius: '12px', padding: '24px', marginBottom: '28px' }}>
+                <h2 style={{ margin: '0 0 16px', fontSize: '16px', fontWeight: '600', color: '#111827' }}>Add New Title</h2>
+                <form onSubmit={handleCreate}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '12px', alignItems: 'end' }}>
+                        <div>
+                            <label style={{ display: 'block', fontSize: '13px', fontWeight: '500', marginBottom: '6px', color: '#374151' }}>
+                                Title Name
+                            </label>
+                            <input type="text" required placeholder="e.g. Head of Department"
+                                value={newTitle} onChange={e => setNewTitle(e.target.value)}
+                                style={{ width: '100%', padding: '9px 12px', border: '1px solid #d1d5db', borderRadius: '6px', fontSize: '14px', boxSizing: 'border-box', backgroundColor: 'white', color: '#111827' }} />
+                        </div>
+                        <button type="submit" disabled={creating}
+                            style={{ padding: '9px 20px', backgroundColor: creating ? '#9ca3af' : '#3b82f6', color: 'white', border: 'none', borderRadius: '6px', fontWeight: '600', fontSize: '14px', cursor: creating ? 'not-allowed' : 'pointer', whiteSpace: 'nowrap' }}>
+                            {creating ? 'Adding...' : '+ Add Title'}
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            {loading ? <LoadingSpinner /> : titles.length > 0 ? (
+                <div style={{ backgroundColor: 'white', borderRadius: '12px', boxShadow: '0 2px 12px rgba(0,0,0,0.06)', overflow: 'hidden' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                        <thead>
+                            <tr style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid #e2e8f0' }}>
+                                <th style={{ padding: '14px 20px', textAlign: 'left', fontSize: '12px', fontWeight: '600', color: '#475569', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Title</th>
+                                <th style={{ padding: '14px 20px', textAlign: 'right', fontSize: '12px', fontWeight: '600', color: '#475569', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {titles.map(t => (
+                                <tr key={t.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                                    <td style={{ padding: '14px 20px', fontSize: '14px', color: '#0f172a', fontWeight: '500' }}>{t.name}</td>
+                                    <td style={{ padding: '14px 20px', textAlign: 'right' }}>
+                                        <button onClick={() => handleDelete(t.id, t.name)} disabled={deletingId === t.id}
+                                            style={{ backgroundColor: deletingId === t.id ? '#9ca3af' : '#fee2e2', color: deletingId === t.id ? 'white' : '#991b1b', border: 'none', padding: '6px 14px', borderRadius: '6px', fontSize: '13px', fontWeight: '600', cursor: deletingId === t.id ? 'not-allowed' : 'pointer' }}>
+                                            {deletingId === t.id ? 'Deleting...' : 'Delete'}
+                                        </button>
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            ) : (
+                <div style={{ textAlign: 'center', padding: '60px', color: '#9ca3af' }}>No role titles yet. Add one above.</div>
             )}
         </div>
     );

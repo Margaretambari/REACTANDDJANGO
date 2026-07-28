@@ -4,7 +4,7 @@ import {Outlet} from 'react-router-dom';
 import {
     LayoutDashboard, Package, Users, ClipboardList,
     Clock, Banknote, Settings, ScrollText,
-    BookOpen, BookMarked, LogOut, Building2
+    BookOpen, BookMarked, LogOut, Building2, Shield
 } from 'lucide-react';
 
 export const Navbar = ({ user }) => {
@@ -32,6 +32,8 @@ export const Navbar = ({ user }) => {
                 left: 0,
                 right: 0,
                 zIndex: 1000,
+                width: '100%',
+                boxSizing: 'border-box',
             }}
         >
             <Link
@@ -86,37 +88,62 @@ export const Navbar = ({ user }) => {
 };
 
 export const Sidebar = ({ role, activeLink, user }) => {
-    const isHeadLibrarian = user?.role === 'LIBRARIAN' && !user?.department;
+    const perms = user?.permissions || {};
+    const normalizedRole = (role || '').toUpperCase();
+    const normalizePerm = (value) => [true, 'true', 'True', 'TRUE', 1, '1'].includes(value);
+    const isLibrarianRole = ['LIBRARIAN', 'ADMIN'].includes(normalizedRole) ||
+        normalizePerm(perms.can_manage_books) ||
+        normalizePerm(perms.can_manage_loans) ||
+        normalizePerm(perms.can_manage_fines) ||
+        normalizePerm(perms.can_manage_users) ||
+        normalizePerm(perms.can_manage_departments) ||
+        normalizePerm(perms.can_manage_settings) ||
+        normalizePerm(perms.can_view_reports);
 
-    
     const menuItems = {
         LIBRARIAN: [
-            { label: 'Dashboard', path: '/librarian/dashboard', icon:<LayoutDashboard size={18} /> },
-            { label: 'Inventory', path: '/librarian/inventory', icon:<Package size={18} />  },
-            { label: 'Users', path: '/librarian/patrons', icon: <Users size={18} /> },
-            { label: 'Loans', path: '/librarian/loans', icon:<ClipboardList size={18} /> },
-            { label: 'Reservations', path: '/librarian/reservations', icon:<Clock size={18} /> },
-            { label: 'Fines', path: '/librarian/fines', icon: <Banknote size={18} />},
-            { label: 'Settings', path: '/librarian/fine-settings', icon: <Settings size={18} />, show: isHeadLibrarian },
-            { label: 'Activity Logs', path: '/librarian/logs', icon:<ScrollText size={18} /> },
-            { label: 'Account Management', path: '/librarian/user-management', icon:<Users size={18} />, show: isHeadLibrarian },
-            { label: 'Departments', path: '/librarian/departments', icon: <Building2 size={18} />, show: isHeadLibrarian },
-        ],
+            { label: 'Dashboard', path: '/librarian/dashboard', icon:<LayoutDashboard size={18} />, show: true },
+            { label: 'Inventory', path: '/librarian/inventory', icon:<Package size={18} />, show: isLibrarianRole && normalizePerm(perms.can_manage_books) },
+            { label: 'Users', path: '/librarian/patrons', icon: <Users size={18} />, show: isLibrarianRole && (normalizePerm(perms.can_manage_loans) || normalizePerm(perms.can_manage_books)) },
+            { label: 'Loans', path: '/librarian/loans', icon:<ClipboardList size={18} />, show: isLibrarianRole && normalizePerm(perms.can_manage_loans) },
+            { label: 'Reservations', path: '/librarian/reservations', icon:<Clock size={18} />, show: isLibrarianRole && normalizePerm(perms.can_manage_loans) },
+            { label: 'Fines', path: '/librarian/fines', icon: <Banknote size={18} />, show: isLibrarianRole && normalizePerm(perms.can_manage_fines) },
+            { label: 'Settings', path: '/librarian/fine-settings', icon: <Settings size={18} />,  show: isLibrarianRole && normalizePerm(perms.can_manage_settings) },
+            { label: 'Activity Logs', path: '/librarian/logs', icon:<ScrollText size={18} />,  show: isLibrarianRole && normalizePerm(perms.can_view_reports) },
+            { label: 'Account Management', path: '/librarian/user-management', icon:<Users size={18} />, show: isLibrarianRole && normalizePerm(perms.can_manage_users) },
+            { label: 'Departments', path: '/librarian/departments', icon: <Building2 size={18} />, show: isLibrarianRole && normalizePerm(perms.can_manage_departments) },
+            { label: 'Role Management', path: '/librarian/roles', icon: <Shield size={18} />, show: isLibrarianRole && normalizePerm(perms.is_admin_level) },
+            { label: 'Catalog', path: '/student/catalog', icon: <BookOpen size={18} />, show: isLibrarianRole && normalizePerm(perms.can_borrow_books) },
+            { label: 'My Loans', path: '/student/loans', icon: <BookMarked size={18} />, show: isLibrarianRole && normalizePerm(perms.can_borrow_books) },
+            { label: 'My Reservations', path: '/student/reservations', icon: <Clock size={18} />, show: isLibrarianRole && normalizePerm(perms.can_borrow_books) },
+            { label: 'My Fines', path: '/student/fines', icon: <Banknote size={18} />, show: isLibrarianRole && normalizePerm(perms.can_borrow_books) },
+        ],  
         TEACHER: [
-            { label: 'Catalog', path: '/student/catalog', icon: <BookOpen size={18} /> },
-            { label: 'My Loans', path: '/student/loans', icon:<BookMarked size={18} /> },
-            { label: 'Reservations', path: '/student/reservations', icon: <Clock size={18} /> },
-            { label: 'Fines', path: '/student/fines', icon: <Banknote size={18} /> },
+            { label: 'Catalog', path: '/teacher/catalog', icon: <BookOpen size={18} />, show: normalizePerm(perms.can_borrow_books) },
+            { label: 'My Loans', path: '/teacher/loans', icon:<BookMarked size={18} />, show: normalizePerm(perms.can_borrow_books) },
+            { label: 'Reservations', path: '/teacher/reservations', icon: <Clock size={18} />, show: normalizePerm(perms.can_borrow_books) },
+            { label: 'Fines', path: '/teacher/fines', icon: <Banknote size={18} />, show: normalizePerm(perms.can_borrow_books) },
         ],
         STUDENT: [
-            { label: 'Catalog', path: '/student/catalog', icon: <BookOpen size={18} /> },
-            { label: 'My Loans', path: '/student/loans', icon:<BookMarked size={18} /> },
-            { label: 'Reservations', path: '/student/reservations', icon: <Clock size={18} /> },
-            { label: 'Fines', path: '/student/fines', icon: <Banknote size={18} /> },
+            { label: 'Catalog', path: '/student/catalog', icon: <BookOpen size={18} />, show: normalizePerm(perms.can_borrow_books) },
+            { label: 'My Loans', path: '/student/loans', icon:<BookMarked size={18} />, show: normalizePerm(perms.can_borrow_books) },
+            { label: 'Reservations', path: '/student/reservations', icon: <Clock size={18} />, show: normalizePerm(perms.can_borrow_books) },
+            { label: 'Fines', path: '/student/fines', icon: <Banknote size={18} />, show: normalizePerm(perms.can_borrow_books) },
         ],
     };
 
-    const items = (menuItems[role] || []).filter(item => item.show !== false);
+    const isCustomRole = !['STUDENT', 'TEACHER', 'LIBRARIAN'].includes(normalizedRole);
+    let baseItems = menuItems[normalizedRole] || [];
+    if (isCustomRole) {
+        baseItems = isLibrarianRole ? menuItems['LIBRARIAN'] : (normalizePerm(perms.can_borrow_books) ? menuItems['STUDENT'] : []);
+    }
+    if (baseItems.length === 0 && isLibrarianRole) {
+        baseItems = menuItems['LIBRARIAN'];
+    }
+    if (baseItems.length === 0 && normalizePerm(perms.can_borrow_books)) {
+        baseItems = menuItems['STUDENT'];
+    }
+    const items = baseItems.filter(item => item.show !== false);
 
     return (
         <aside
@@ -178,7 +205,7 @@ export const AppLayout = () => {
     const location = useLocation();
 
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh', width: '100%', paddingTop: '64px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh', width: '100%', paddingTop: '64px', backgroundColor: '#f8fafc'}}>
             <Navbar user={user} />
             <div style={{ display: 'flex', flex: 1 }}>
                 <Sidebar role={user?.role} activeLink={location.pathname} user={user} />
@@ -188,6 +215,7 @@ export const AppLayout = () => {
                         padding: '24px',
                         backgroundColor: '#f9fafb',
                         overflowY: 'auto',
+                        minHeight: 'calc(100vh - 64px)',
                     }}
                 >
                     <Outlet/>

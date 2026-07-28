@@ -128,9 +128,7 @@ export const StudentCatalog = () => {
     if (!isAuthenticated) {
         return <Navigate to="/login" replace />;
     }
-    
-    const userRole = user?.role?.toUpperCase();
-    if (userRole !== 'STUDENT' && userRole !== 'TEACHER') {
+    if (!user?.permissions?.can_borrow_books) {
         return <Navigate to="/" replace />;
     }
 
@@ -285,9 +283,7 @@ export const StudentLoans = () => {
     if (!isAuthenticated) {
         return <Navigate to="/login" replace />;
     }
-    
-    const userRole = user?.role?.toUpperCase();
-    if (userRole !== 'STUDENT' && userRole !== 'TEACHER') {
+    if (!user?.permissions?.can_borrow_books) {
         return <Navigate to="/" replace />;
     }
 
@@ -397,9 +393,7 @@ export const StudentReservations = () => {
     if (!isAuthenticated) {
         return <Navigate to="/login" replace />;
     }
-    
-    const userRole = user?.role?.toUpperCase();
-    if (userRole !== 'STUDENT' && userRole !== 'TEACHER') {
+    if (!user?.permissions?.can_borrow_books) {
         return <Navigate to="/" replace />;
     }
 
@@ -530,9 +524,7 @@ export const StudentFines = () => {
     if (!isAuthenticated) {
         return <Navigate to="/login" replace />;
     }
-    
-    const userRole = user?.role?.toUpperCase();
-    if (userRole !== 'STUDENT' && userRole !== 'TEACHER') {
+    if (!user?.permissions?.can_borrow_books) {
         return <Navigate to="/" replace />;
     }
 
